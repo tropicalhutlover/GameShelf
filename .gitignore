@@ -1,0 +1,15 @@
+# Working data (programs change these while running; reset from data_seed/)
+data/
+
+# Build output
+java/out/
+cpp/build/
+*.class
+__pycache__/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
