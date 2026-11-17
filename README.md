@@ -1,15 +1,15 @@
-# TBD
+# GameShelf (working title)
 
 A console-based ordering system for digital games, physical games, and tabletop/board games. Customers can browse, buy, or rent games, top up a digital wallet, and keep a wishlist. Admins manage inventory, order statuses, rentals, and sales summaries. Data is saved in CSV files so it persists between runs.
 
-The same program is implemented in three languages: **Python**, **Java**, and **C++**. All three read and write the same CSV file layout (see `docs/DATA_DESIGN.md`).
+The same program is implemented in three languages: **Python**, **Java**, and **C++**. All three read and write the same CSV file layout (see `docs/DATA_DESIGN.md`). The exact screens, prompts, and messages are in `docs/BEHAVIOR_SPEC.md`.
 
 ## Project Structure
 
 ```
 ProgLang/
 ├── README.md
-├── CONTRIBUTING.md
+├── WORKFLOW.md
 ├── .gitignore
 ├── .gitattributes
 ├── .github/
@@ -27,7 +27,8 @@ ProgLang/
 │   ├── include/           .h files
 │   └── Makefile
 └── docs/
-    └── DATA_DESIGN.md     CSV columns and allowed values
+    ├── DATA_DESIGN.md     CSV columns and allowed values
+    └── BEHAVIOR_SPEC.md   Exact screens, prompts, and messages
 
 ```
 
@@ -77,7 +78,7 @@ On Windows, use a Git Bash or MSYS2 terminal (MSYS2 provides `g++` and `make`). 
 **Customer**
 
 - Register and log in, view and edit profile details
-- Browse games, buy or rent (3, 7, or 14 days, flat fee). Users with an overdue rental cannot start a new one
+- Browse games, buy or rent (3, 7, or 14 days, with a separate flat fee for each period). Users with an overdue rental cannot start a new one
 - Shopping cart, wishlist (with move to cart)
 - Digital wallet: top up, view balance, transaction history
 - Delivery options: email (digital), pick-up or delivery (physical and board games)
@@ -99,12 +100,14 @@ On Windows, use a Git Bash or MSYS2 terminal (MSYS2 provides `g++` and `make`). 
 
 ## Default Accounts (sample data)
 
-| Role     | Username  | Password |
-| -------- | --------- | -------- |
-| Admin    | admin     | admin123 |
-| Customer | customer1 | pass123  |
+| Role                             | Username  | Password |
+| -------------------------------- | --------- | -------- |
+| Admin                            | admin     | admin123 |
+| Customer                         | customer1 | pass123  |
+| Customer (has an overdue rental) | customer2 | pass456  |
+| Customer (deactivated)           | olduser   | old123   |
 
-Python and Java store password hashes in the CSV files. The sample accounts above show the plain passwords. How C++ stores them depends on Lucia.
+All three versions store passwords as SHA-256 hashes in the CSV files. The table shows the plain passwords you type in.
 
 ## Team Workflow
 
