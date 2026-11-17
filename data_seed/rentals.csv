@@ -1,0 +1,2 @@
+rental_id,order_id,user_id,game_id,start_date,due_date,return_date,status
+R001,O003,U003,G001,2026-11-01,2026-11-08,,Active

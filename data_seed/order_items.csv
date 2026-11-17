@@ -1,0 +1,6 @@
+order_id,game_id,mode,rental_days,quantity,line_total
+O001,G002,BUY,0,1,500.00
+O002,G008,BUY,0,1,800.00
+O003,G001,RENT,7,1,150.00
+O004,G007,BUY,0,1,1900.00
+O005,G005,BUY,0,1,2200.00

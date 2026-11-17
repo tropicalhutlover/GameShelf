@@ -1,0 +1,9 @@
+game_id,title,format,price,is_rentable,rental_fee_3,rental_fee_7,rental_fee_14,stock,status
+G001,Elden Ring,Physical,2500.00,true,100.00,150.00,250.00,5,Available
+G002,Stardew Valley,Digital,500.00,false,0.00,0.00,0.00,-1,Available
+G003,Catan,Board,1800.00,true,120.00,200.00,320.00,0,Out of Stock
+G004,Hades,Digital,750.00,false,0.00,0.00,0.00,-1,Available
+G005,Mario Kart 8 Deluxe,Physical,2200.00,false,0.00,0.00,0.00,3,Available
+G006,Ticket to Ride,Board,2000.00,true,100.00,180.00,300.00,4,Available
+G007,"Tales of Arise, Deluxe Edition",Physical,1900.00,true,90.00,140.00,230.00,2,Available
+G008,Retro Racer,Physical,800.00,false,0.00,0.00,0.00,1,Delisted

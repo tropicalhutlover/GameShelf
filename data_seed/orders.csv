@@ -1,0 +1,6 @@
+order_id,user_id,order_date,delivery_method,delivery_address,total,status
+O001,U002,2026-10-20,Email,N/A,500.00,Completed
+O002,U002,2026-10-25,Pick-up,N/A,800.00,Completed
+O003,U003,2026-11-01,Pick-up,N/A,150.00,Completed
+O004,U003,2026-11-05,Delivery,"12 Mabini St., Paranaque City",1900.00,Out for Delivery
+O005,U003,2026-11-10,Pick-up,N/A,2200.00,Processing

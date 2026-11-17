@@ -1,0 +1,5 @@
+user_id,username,password,full_name,email,role,wallet_balance,status
+U001,admin,240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9,Store Admin,admin@store.com,admin,0.00,Active
+U002,customer1,9b8769a4a742959a2d0298c36fb70623f2dfacda8436237df08d8dfd5b37374c,Customer 1,customer1@email.com,user,3000.00,Active
+U003,customer2,1d4598d1949b47f7f211134b639ec32238ce73086a83c2f745713b3f12f817e5,Customer 2,customer2@email.com,user,1750.00,Active
+U004,olduser,841a94cdd2e04c6cb3e24e3cab7498d176170611382fcc8387ebaa1ac7e95880,Old User,customer3@email.com,user,200.00,Deactivated
