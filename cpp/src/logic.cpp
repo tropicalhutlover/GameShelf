@@ -514,4 +514,188 @@ Result moveWishlistToCart(Database& db, User& user, const string& gameId, int qu
     return added;
 }
 
+string validateGameTitle(const string& value) {
+    if (value.empty() || value.size() > 40 || !util::isAscii(value)) {
+        return "Title must be 1-40 characters.";
+    }
+    return "";
+}
+
+Result addGame(Database& db, const string& title, const string& format, Cents price,
+               bool isRentable, Cents fee3, Cents fee7, Cents fee14, int stock) {
+    string error = validateGameTitle(title);
+    if (!error.empty()) return failure(error);
+    if (format != Format::DIGITAL && format != Format::PHYSICAL && format != Format::BOARD) {
+        return failure("Game not found.");
+    }
+    if (price <= 0) return failure("Price must be greater than 0.");
+
+    if (format == Format::DIGITAL) {
+        isRentable = false;
+        fee3 = fee7 = fee14 = 0;
+        stock = STOCK_NOT_TRACKED;
+    } else {
+        if (stock < 0) return failure("Stock must be a whole number of 0 or more.");
+        if (!isRentable) fee3 = fee7 = fee14 = 0;
+        if (isRentable && !(fee3 >= 0 && fee7 >= 0 && fee14 >= 0)) {
+            return failure("Rental fees must be 0 or more.");
+        }
+        if (isRentable && !(fee3 <= fee7 && fee7 <= fee14)) {
+            return failure("Rental fees must not decrease: 3 days <= 7 days <= 14 days.");
+        }
+    }
+
+    if (fee3 < 0 || fee7 < 0 || fee14 < 0) {
+        return failure("Rental fees must be 0 or more.");
+    }
+
+    Game game;
+    game.gameId = util::nextId("G", idsFrom(db, Table::GAMES));
+    game.title = title;
+    game.format = format;
+    game.price = price;
+    game.isRentable = isRentable;
+    game.rentalFee3 = fee3;
+    game.rentalFee7 = fee7;
+    game.rentalFee14 = fee14;
+    game.stock = stock;
+    game.status = format == Format::DIGITAL
+                      ? GameStatus::AVAILABLE
+                      : (stock == 0 ? GameStatus::OUT_OF_STOCK : GameStatus::AVAILABLE);
+    db.games.push_back(game);
+    return success("Game " + game.gameId + " added.", Table::GAMES);
+}
+
+Result editGame(Database& db, const string& gameId, const string& title, Cents price,
+                bool isRentable, Cents fee3, Cents fee7, Cents fee14) {
+    Game* game = findGame(db, gameId);
+    if (game == nullptr) return failure("Game not found.");
+    string error = validateGameTitle(title);
+    if (!error.empty()) return failure(error);
+    if (price <= 0) return failure("Price must be greater than 0.");
+    if (fee3 < 0 || fee7 < 0 || fee14 < 0) {
+        return failure("Rental fees must be 0 or more.");
+    }
+    if (game->format == Format::DIGITAL) {
+        isRentable = false;
+        fee3 = fee7 = fee14 = 0;
+    } else if (!isRentable) {
+        fee3 = fee7 = fee14 = 0;
+    } else if (!(fee3 <= fee7 && fee7 <= fee14)) {
+        return failure("Rental fees must not decrease: 3 days <= 7 days <= 14 days.");
+    }
+
+    game->title = title;
+    game->price = price;
+    game->isRentable = isRentable;
+    game->rentalFee3 = fee3;
+    game->rentalFee7 = fee7;
+    game->rentalFee14 = fee14;
+    return success("Game " + game->gameId + " updated.", Table::GAMES);
+}
+
+Result delistGame(Database& db, const string& gameId) {
+    Game* game = findGame(db, gameId);
+    if (game == nullptr) return failure("Game not found.");
+    if (game->status == GameStatus::DELISTED) return failure("Game is already delisted.");
+    game->status = GameStatus::DELISTED;
+    return success("Game " + game->gameId + " delisted.", Table::GAMES);
+}
+
+Result restockGame(Database& db, const string& gameId, int copies) {
+    Game* game = findGame(db, gameId);
+    if (game == nullptr) return failure("Game not found.");
+    if (game->format == Format::DIGITAL) return failure("Digital games do not use stock.");
+    if (game->status == GameStatus::DELISTED) return failure("Delisted games cannot be restocked.");
+    if (copies < 1) return failure("Copies must be a whole number of 1 or more.");
+
+    game->stock += copies;
+    if (game->stock > 0) game->status = GameStatus::AVAILABLE;
+    return success(game->title + " restocked. Stock is now " + to_string(game->stock) + ".", Table::GAMES);
+}
+
+Result updateOrderStatus(Database& db, const string& orderId) {
+    Order* order = findOrder(db, orderId);
+    if (order == nullptr || order->status == OrderStatus::COMPLETED) {
+        return failure("Order not found or already completed.");
+    }
+
+    if (order->deliveryMethod == Delivery::PICKUP) {
+        if (order->status == OrderStatus::PROCESSING) {
+            order->status = OrderStatus::READY_FOR_PICKUP;
+        } else if (order->status == OrderStatus::READY_FOR_PICKUP) {
+            order->status = OrderStatus::COMPLETED;
+        }
+    } else if (order->deliveryMethod == Delivery::DELIVERY) {
+        if (order->status == OrderStatus::PROCESSING) {
+            order->status = OrderStatus::OUT_FOR_DELIVERY;
+        } else if (order->status == OrderStatus::OUT_FOR_DELIVERY) {
+            order->status = OrderStatus::COMPLETED;
+        }
+    } else {
+        order->status = OrderStatus::COMPLETED;
+    }
+
+    return success("Order " + order->orderId + " updated to " + order->status + ".", Table::ORDERS);
+}
+
+Result returnRental(Database& db, const string& rentalId) {
+    Rental* rental = nullptr;
+    for (Rental& candidate : db.rentals) {
+        if (candidate.rentalId == rentalId) {
+            rental = &candidate;
+            break;
+        }
+    }
+    if (rental == nullptr) return failure("Rental not found.");
+    if (!rental->returnDate.empty() || rental->status == RentalStatus::RETURNED) {
+        return failure("This rental has already been returned.");
+    }
+
+    rental->returnDate = util::today();
+    rental->status = RentalStatus::RETURNED;
+    Game* game = findGame(db, rental->gameId);
+    if (game != nullptr && game->format != Format::DIGITAL) {
+        game->stock += 1;
+        if (game->status != GameStatus::DELISTED) game->status = GameStatus::AVAILABLE;
+    }
+    return success("Rental " + rental->rentalId + " marked as returned.",
+                   Table::RENTALS | Table::GAMES);
+}
+
+Result deactivateCustomer(Database& db, const string& userId) {
+    User* customer = nullptr;
+    for (User& user : db.users) {
+        if (user.userId == userId && user.role == Role::USER) {
+            customer = &user;
+            break;
+        }
+    }
+    if (customer == nullptr) return failure("Customer not found.");
+    if (customer->status == AccountStatus::DEACTIVATED) {
+        return failure("This account has already been deactivated.");
+    }
+    customer->status = AccountStatus::DEACTIVATED;
+    return success("Account " + customer->userId + " deactivated.", Table::USERS);
+}
+
+Summary salesSummary(const Database& db) {
+    Summary summary;
+    summary.orders = static_cast<int>(db.orders.size());
+    for (const OrderItem& item : db.orderItems) {
+        if (item.mode == Mode::BUY) summary.sales += item.lineTotal;
+        if (item.mode == Mode::RENT) summary.rentalIncome += item.lineTotal;
+    }
+    for (const Rental& rental : db.rentals) {
+        if (!rental.returnDate.empty()) {
+            ++summary.returnedRentals;
+        } else if (rental.dueDate < util::today()) {
+            ++summary.overdueRentals;
+        } else {
+            ++summary.activeRentals;
+        }
+    }
+    return summary;
+}
+
 }

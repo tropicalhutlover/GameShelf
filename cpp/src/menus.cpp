@@ -527,6 +527,351 @@ void profileScreen(App& app) {
     }
 }
 
+void printAllGamesTable(const Database& db) {
+    cout << util::fit("ID", 6) << util::fit("Title", 32) << util::fit("Format", 10) <<
+                 util::fit("Price", 14) << util::fit("Stock", 8) << "Status\n";
+    for (const Game& game : db.games) {
+        string stock = game.format == Format::DIGITAL ? "-" : to_string(game.stock);
+        cout << util::fit(game.gameId, 6) << util::fit(game.title, 32) <<
+                     util::fit(game.format, 10) << util::fit(util::formatMoney(game.price), 14) <<
+                     util::fit(stock, 8) << game.status << "\n";
+    }
+}
+
+string readGameTitle() {
+    while (true) {
+        string title = util::readLine("Title: ");
+        string error = logic::validateGameTitle(title);
+        if (error.empty()) return title;
+        cout << error << "\n";
+    }
+}
+
+Cents readRentalFee(const string& prompt) {
+    return readMoney(prompt, true, "Rental fees must be 0 or more.");
+}
+
+void manageGamesScreen(App& app) {
+    while (true) {
+        util::printTitle("MANAGE GAMES");
+        printMenu({"1. View all games", "2. Add a game", "3. Edit a game",
+                   "4. Delist a game", "0. Back"});
+        int choice = util::readMenuChoice(4);
+        if (choice == 0) return;
+
+        if (choice == 1) {
+            util::printTitle("ALL GAMES");
+            printAllGamesTable(app.db);
+            util::pressEnter();
+            continue;
+        }
+
+        if (choice == 2) {
+            string title = readGameTitle();
+            string format;
+            int formatChoice = 0;
+            while (true) {
+                string input = util::readLine("Format (1=Digital, 2=Physical, 3=Board): ");
+                if (util::parseWholeInt(input, formatChoice) &&
+                    formatChoice >= 1 && formatChoice <= 3) break;
+                cout << "Invalid choice. Enter a number from 1 to 3.\n";
+            }
+            if (formatChoice == 1) format = Format::DIGITAL;
+            else if (formatChoice == 2) format = Format::PHYSICAL;
+            else format = Format::BOARD;
+
+            Cents price = readMoney("Price: ", false, "Price must be greater than 0.");
+            bool rentable = false;
+            Cents fee3 = 0, fee7 = 0, fee14 = 0;
+            int stock = STOCK_NOT_TRACKED;
+
+            if (format != Format::DIGITAL) {
+                bool answer = false;
+                util::readYesNoStrict("Rentable? (y/n) ", answer);
+                rentable = answer;
+                if (rentable) {
+                    fee3 = readRentalFee("Rental fee for 3 days: ");
+                    fee7 = readRentalFee("Rental fee for 7 days: ");
+                    fee14 = readRentalFee("Rental fee for 14 days: ");
+                }
+                stock = readWhole("Starting stock: ", 0,
+                                  "Stock must be a whole number of 0 or more.");
+            }
+
+            applyResult(app, logic::addGame(app.db, title, format, price, rentable,
+                                            fee3, fee7, fee14, stock), true);
+            continue;
+        }
+
+        if (choice == 3) {
+            string gameId = util::readLine("Game ID: ");
+            Game* game = findGame(app.db, gameId);
+            if (game == nullptr) {
+                cout << "Game not found.\n";
+                continue;
+            }
+
+            string title = readGameTitle();
+            Cents price = readMoney("Price: ", false, "Price must be greater than 0.");
+            bool rentable = false;
+            Cents fee3 = 0, fee7 = 0, fee14 = 0;
+
+            if (game->format != Format::DIGITAL) {
+                util::readYesNoStrict("Rentable? (y/n) ", rentable);
+                if (rentable) {
+                    fee3 = readRentalFee("Rental fee for 3 days: ");
+                    fee7 = readRentalFee("Rental fee for 7 days: ");
+                    fee14 = readRentalFee("Rental fee for 14 days: ");
+                }
+            }
+
+            applyResult(app, logic::editGame(app.db, gameId, title, price, rentable,
+                                             fee3, fee7, fee14), true);
+            continue;
+        }
+
+        string gameId = util::readLine("Game ID: ");
+        Game* game = findGame(app.db, gameId);
+        if (game == nullptr) {
+            cout << "Game not found.\n";
+            continue;
+        }
+        if (game->status == GameStatus::DELISTED) {
+            cout << "Game is already delisted.\n";
+            continue;
+        }
+        bool confirm = false;
+        util::readYesNoStrict("Delist " + game->title + "? (y/n) ", confirm);
+        if (confirm) applyResult(app, logic::delistGame(app.db, gameId), true);
+    }
+}
+
+void restockScreen(App& app) {
+    string gameId = util::readLine("Game ID: ");
+    Game* game = findGame(app.db, gameId);
+    if (game == nullptr) {
+        cout << "Game not found.\n";
+        return;
+    }
+    if (game->format == Format::DIGITAL) {
+        cout << "Digital games do not use stock.\n";
+        return;
+    }
+    if (game->status == GameStatus::DELISTED) {
+        cout << "Delisted games cannot be restocked.\n";
+        return;
+    }
+    int copies = readWhole("Copies to add: ", 1,
+                           "Copies must be a whole number of 1 or more.");
+    applyResult(app, logic::restockGame(app.db, gameId, copies), true);
+}
+
+void updateOrderStatusScreen(App& app) {
+    vector<const Order*> orders;
+    for (const Order& order : app.db.orders) {
+        if (order.status != OrderStatus::COMPLETED) orders.push_back(&order);
+    }
+    if (orders.empty()) {
+        cout << "No orders need updating.\n";
+        util::pressEnter();
+        return;
+    }
+
+    util::printTitle("UPDATE ORDER STATUS");
+    cout << util::fit("ID", 6) << util::fit("Date", 12) << util::fit("Customer", 12) <<
+                 util::fit("Method", 11) << "Status\n";
+    for (const Order* order : orders) {
+        string username = "unknown";
+        for (const User& user : app.db.users) {
+            if (user.userId == order->userId) {
+                username = user.username;
+                break;
+            }
+        }
+        cout << util::fit(order->orderId, 6) << util::fit(order->orderDate, 12) <<
+                     util::fit(username, 12) << util::fit(order->deliveryMethod, 11) <<
+                     order->status << "\n";
+    }
+
+    string orderId = util::readLine("Order ID (0 to go back): ");
+    if (orderId == "0") return;
+    Order* order = nullptr;
+    for (Order& candidate : app.db.orders) {
+        if (candidate.orderId == orderId && candidate.status != OrderStatus::COMPLETED) {
+            order = &candidate;
+            break;
+        }
+    }
+    if (order == nullptr) {
+        cout << "Order not found or already completed.\n";
+        return;
+    }
+
+    string nextStatus;
+    if (order->deliveryMethod == Delivery::PICKUP) {
+        nextStatus = order->status == OrderStatus::PROCESSING
+                         ? OrderStatus::READY_FOR_PICKUP
+                         : OrderStatus::COMPLETED;
+    } else if (order->deliveryMethod == Delivery::DELIVERY) {
+        nextStatus = order->status == OrderStatus::PROCESSING
+                         ? OrderStatus::OUT_FOR_DELIVERY
+                         : OrderStatus::COMPLETED;
+    } else {
+        nextStatus = OrderStatus::COMPLETED;
+    }
+
+    bool confirm = false;
+    util::readYesNoStrict("Mark order " + orderId + " as '" + nextStatus + "'? (y/n) ", confirm);
+    if (confirm) applyResult(app, logic::updateOrderStatus(app.db, orderId), true);
+}
+
+void rentalManagementScreen(App& app) {
+    while (true) {
+        util::printTitle("RENTAL MANAGEMENT");
+        printMenu({"1. View active and overdue rentals",
+                   "2. Mark a rental as returned", "0. Back"});
+        int choice = util::readMenuChoice(2);
+        if (choice == 0) return;
+
+        if (choice == 1) {
+            util::printTitle("ACTIVE AND OVERDUE RENTALS");
+            bool found = false;
+            cout << util::fit("ID", 6) << util::fit("Customer", 12) <<
+                         util::fit("Game", 20) << util::fit("Due", 12) << "Status\n";
+            for (const Rental& rental : app.db.rentals) {
+                if (!rental.returnDate.empty()) continue;
+                found = true;
+                string username = "unknown";
+                for (const User& user : app.db.users) {
+                    if (user.userId == rental.userId) {
+                        username = user.username;
+                        break;
+                    }
+                }
+                cout << util::fit(rental.rentalId, 6) << util::fit(username, 12) <<
+                             util::fit(gameTitle(app.db, rental.gameId), 20) <<
+                             util::fit(rental.dueDate, 12) << logic::rentalStatus(rental) << "\n";
+            }
+            if (!found) cout << "No active or overdue rentals.\n";
+            util::pressEnter();
+            continue;
+        }
+
+        string rentalId = util::readLine("Rental ID: ");
+        const Rental* rental = nullptr;
+        for (const Rental& candidate : app.db.rentals) {
+            if (candidate.rentalId == rentalId) {
+                rental = &candidate;
+                break;
+            }
+        }
+        if (rental == nullptr) {
+            cout << "Rental not found.\n";
+            continue;
+        }
+        if (!rental->returnDate.empty()) {
+            cout << "This rental has already been returned.\n";
+            continue;
+        }
+        bool confirm = false;
+        util::readYesNoStrict("Mark rental " + rentalId + " as returned? (y/n) ", confirm);
+        if (confirm) applyResult(app, logic::returnRental(app.db, rentalId), true);
+    }
+}
+
+void manageCustomersScreen(App& app) {
+    while (true) {
+        util::printTitle("MANAGE CUSTOMERS");
+        printMenu({"1. View customers", "2. View a customer's rentals",
+                   "3. Deactivate a customer", "0. Back"});
+        int choice = util::readMenuChoice(3);
+        if (choice == 0) return;
+
+        if (choice == 1) {
+            util::printTitle("CUSTOMERS");
+            cout << util::fit("ID", 6) << util::fit("Username", 12) <<
+                         util::fit("Full name", 22) << util::fit("Wallet", 14) << "Status\n";
+            for (const User& user : app.db.users) {
+                if (user.role == Role::ADMIN) continue;
+                cout << util::fit(user.userId, 6) << util::fit(user.username, 12) <<
+                             util::fit(user.fullName, 22) << util::fit(util::formatMoney(user.walletBalance), 14) <<
+                             user.status << "\n";
+            }
+            util::pressEnter();
+            continue;
+        }
+
+        if (choice == 2) {
+            string userId = util::readLine("Customer ID: ");
+            User* customer = nullptr;
+            for (User& user : app.db.users) {
+                if (user.userId == userId && user.role == Role::USER) {
+                    customer = &user;
+                    break;
+                }
+            }
+            if (customer == nullptr) {
+                cout << "Customer not found.\n";
+                continue;
+            }
+            rentalsScreenFor(app, customer->userId, "CUSTOMER RENTALS");
+            continue;
+        }
+
+        string userId = util::readLine("Customer ID: ");
+        User* customer = nullptr;
+        for (User& user : app.db.users) {
+            if (user.userId == userId && user.role == Role::USER) {
+                customer = &user;
+                break;
+            }
+        }
+        if (customer == nullptr) {
+            cout << "Customer not found.\n";
+            continue;
+        }
+        if (customer->status == AccountStatus::DEACTIVATED) {
+            cout << "This account is already deactivated.\n";
+            continue;
+        }
+        bool confirm = false;
+        util::readYesNoStrict("Deactivate " + customer->username + "? (y/n) ", confirm);
+        if (confirm) applyResult(app, logic::deactivateCustomer(app.db, userId), true);
+    }
+}
+
+void salesSummaryScreen(const App& app) {
+    logic::Summary summary = logic::salesSummary(app.db);
+    util::printTitle("SALES AND RENTAL SUMMARY");
+    cout << "Orders placed          : " << summary.orders << "\n";
+    cout << "Sales (purchases)      : " << util::formatMoney(summary.sales) << "\n";
+    cout << "Rental income          : " << util::formatMoney(summary.rentalIncome) << "\n";
+    cout << "Total income           : " << util::formatMoney(summary.sales + summary.rentalIncome) << "\n";
+    cout << "Active rentals         : " << summary.activeRentals << "\n";
+    cout << "Overdue rentals        : " << summary.overdueRentals << "\n";
+    cout << "Returned rentals       : " << summary.returnedRentals << "\n";
+    util::pressEnter();
+}
+
+void adminMenu(App& app) {
+    while (app.current != nullptr) {
+        util::printHeading("ADMIN MENU");
+        printMenu({"1. Manage Games", "2. Restock", "3. Update Order Status",
+                   "4. Rental Management", "5. Manage Customers",
+                   "6. Sales and Rental Summary", "0. Logout"});
+        int choice = util::readMenuChoice(6);
+        switch (choice) {
+            case 0: app.current = nullptr; break;
+            case 1: manageGamesScreen(app); break;
+            case 2: restockScreen(app); break;
+            case 3: updateOrderStatusScreen(app); break;
+            case 4: rentalManagementScreen(app); break;
+            case 5: manageCustomersScreen(app); break;
+            case 6: salesSummaryScreen(app); break;
+        }
+    }
+}
+
 void customerMenu(App& app) {
     while (app.current != nullptr) {
         util::printHeading("CUSTOMER MENU");
@@ -561,7 +906,8 @@ void run(Database& db) {
         }
         if (choice == 1) {
             if (!loginFlow(app)) continue;
-            customerMenu(app);
+            if (app.current->role == Role::ADMIN) adminMenu(app);
+            else customerMenu(app);
             app.current = nullptr;
         } else {
             registerFlow(app);
