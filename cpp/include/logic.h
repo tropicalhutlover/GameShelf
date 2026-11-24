@@ -16,6 +16,15 @@ struct Result {
     int changed = Table::NONE;
 };
 
+struct Summary {
+    int orders = 0;
+    Cents sales = 0;
+    Cents rentalIncome = 0;
+    int activeRentals = 0;
+    int overdueRentals = 0;
+    int returnedRentals = 0;
+};
+
 string validateUsername(const Database& db, const string& value);
 string validatePassword(const string& value);
 string validateFullName(const string& value);
@@ -41,5 +50,17 @@ Result checkout(Database& db, User& user, const string& deliveryMethod, const st
 Result addToWishlist(Database& db, User& user, const string& gameId);
 Result removeWishlist(Database& db, User& user, const string& gameId);
 Result moveWishlistToCart(Database& db, User& user, const string& gameId, int quantity);
+
+string validateGameTitle(const string& value);
+Result addGame(Database& db, const string& title, const string& format, Cents price,
+               bool isRentable, Cents fee3, Cents fee7, Cents fee14, int stock);
+Result editGame(Database& db, const string& gameId, const string& title, Cents price,
+                bool isRentable, Cents fee3, Cents fee7, Cents fee14);
+Result delistGame(Database& db, const string& gameId);
+Result restockGame(Database& db, const string& gameId, int copies);
+Result updateOrderStatus(Database& db, const string& orderId);
+Result returnRental(Database& db, const string& rentalId);
+Result deactivateCustomer(Database& db, const string& userId);
+Summary salesSummary(const Database& db);
 
 }
