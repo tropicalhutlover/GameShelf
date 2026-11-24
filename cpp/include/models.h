@@ -1,71 +1,165 @@
 #pragma once
-// field names follow the columns in docs/DATA_DESIGN.md.
-// categorical fields (status, mode, format...) are kept as the exact CSV strings,
-// so saving a file never changes how a value is written.
+
 #include <string>
+#include <vector>
 
-using Cents = long long;  // money in centavos: 2500.00 is stored as 250000
+using namespace std;
 
-// allowed values
-namespace Role          { inline const std::string USER = "user", ADMIN = "admin"; }
-namespace AccountStatus { inline const std::string ACTIVE = "Active", DEACTIVATED = "Deactivated"; }
-namespace Format        { inline const std::string DIGITAL = "Digital", PHYSICAL = "Physical", BOARD = "Board"; }
-namespace GameStatus    { inline const std::string AVAILABLE = "Available", OUT_OF_STOCK = "Out of Stock", DELISTED = "Delisted"; }
-namespace Mode          { inline const std::string BUY = "BUY", RENT = "RENT"; }
-namespace Delivery      { inline const std::string EMAIL = "Email", PICKUP = "Pick-up", DELIVERY = "Delivery"; }
-namespace OrderStatus   { inline const std::string PROCESSING = "Processing", READY_FOR_PICKUP = "Ready for Pick-up",
-                                                   OUT_FOR_DELIVERY = "Out for Delivery", COMPLETED = "Completed"; }
-namespace RentalStatus  { inline const std::string ACTIVE = "Active", OVERDUE = "Overdue", RETURNED = "Returned"; }
-namespace TxType        { inline const std::string TOP_UP = "TOP_UP", PURCHASE = "PURCHASE", RENTAL = "RENTAL"; }
+using Cents = long long;
 
-inline const std::string NA = "N/A";
-constexpr int STOCK_NOT_TRACKED = -1;  // digital games
+namespace Role {
+inline const string USER = "user";
+inline const string ADMIN = "admin";
+}
 
-// records (one struct per CSV row)
+namespace AccountStatus {
+inline const string ACTIVE = "Active";
+inline const string DEACTIVATED = "Deactivated";
+}
+
+namespace Format {
+inline const string DIGITAL = "Digital";
+inline const string PHYSICAL = "Physical";
+inline const string BOARD = "Board";
+}
+
+namespace GameStatus {
+inline const string AVAILABLE = "Available";
+inline const string OUT_OF_STOCK = "Out of Stock";
+inline const string DELISTED = "Delisted";
+}
+
+namespace Mode {
+inline const string BUY = "BUY";
+inline const string RENT = "RENT";
+}
+
+namespace Delivery {
+inline const string EMAIL = "Email";
+inline const string PICKUP = "Pick-up";
+inline const string DELIVERY = "Delivery";
+}
+
+namespace OrderStatus {
+inline const string PROCESSING = "Processing";
+inline const string READY_FOR_PICKUP = "Ready for Pick-up";
+inline const string OUT_FOR_DELIVERY = "Out for Delivery";
+inline const string COMPLETED = "Completed";
+}
+
+namespace RentalStatus {
+inline const string ACTIVE = "Active";
+inline const string OVERDUE = "Overdue";
+inline const string RETURNED = "Returned";
+}
+
+namespace TxType {
+inline const string TOP_UP = "TOP_UP";
+inline const string PURCHASE = "PURCHASE";
+inline const string RENTAL = "RENTAL";
+}
+
+namespace Table {
+constexpr int NONE = 0;
+constexpr int USERS = 1 << 0;
+constexpr int GAMES = 1 << 1;
+constexpr int CART = 1 << 2;
+constexpr int WISHLIST = 1 << 3;
+constexpr int ORDERS = 1 << 4;
+constexpr int ORDER_ITEMS = 1 << 5;
+constexpr int RENTALS = 1 << 6;
+constexpr int TRANSACTIONS = 1 << 7;
+constexpr int ALL = USERS | GAMES | CART | WISHLIST | ORDERS | ORDER_ITEMS | RENTALS | TRANSACTIONS;
+}
+
+inline const string NA = "N/A";
+constexpr int STOCK_NOT_TRACKED = -1;
+constexpr Cents MAX_TOP_UP = 10000000;
+
 struct User {
-    std::string userId, username, passwordHash, fullName, email, role;
+    string userId;
+    string username;
+    string passwordHash;
+    string fullName;
+    string email;
+    string role;
     Cents walletBalance = 0;
-    std::string status;
+    string status;
 };
 
 struct Game {
-    std::string gameId, title, format;
+    string gameId;
+    string title;
+    string format;
     Cents price = 0;
     bool isRentable = false;
-    Cents rentalFee3 = 0, rentalFee7 = 0, rentalFee14 = 0;
+    Cents rentalFee3 = 0;
+    Cents rentalFee7 = 0;
+    Cents rentalFee14 = 0;
     int stock = 0;
-    std::string status;
+    string status;
 };
 
 struct CartItem {
-    std::string userId, gameId, mode;
-    int rentalDays = 0;  // 0 for BUY
+    string userId;
+    string gameId;
+    string mode;
+    int rentalDays = 0;
     int quantity = 1;
 };
 
 struct WishlistItem {
-    std::string userId, gameId;
+    string userId;
+    string gameId;
 };
 
 struct Order {
-    std::string orderId, userId, orderDate, deliveryMethod, deliveryAddress;
+    string orderId;
+    string userId;
+    string orderDate;
+    string deliveryMethod;
+    string deliveryAddress;
     Cents total = 0;
-    std::string status;
+    string status;
 };
 
 struct OrderItem {
-    std::string orderId, gameId, mode;
+    string orderId;
+    string gameId;
+    string mode;
     int rentalDays = 0;
     int quantity = 1;
     Cents lineTotal = 0;
 };
 
 struct Rental {
-    std::string rentalId, orderId, userId, gameId, startDate, dueDate, returnDate, status;
+    string rentalId;
+    string orderId;
+    string userId;
+    string gameId;
+    string startDate;
+    string dueDate;
+    string returnDate;
+    string status;
 };
 
 struct Transaction {
-    std::string transactionId, userId, date, type;
-    Cents amount = 0, balanceAfter = 0;
-    std::string orderId;
+    string transactionId;
+    string userId;
+    string date;
+    string type;
+    Cents amount = 0;
+    Cents balanceAfter = 0;
+    string orderId;
+};
+
+struct Database {
+    vector<User> users;
+    vector<Game> games;
+    vector<CartItem> cart;
+    vector<WishlistItem> wishlist;
+    vector<Order> orders;
+    vector<OrderItem> orderItems;
+    vector<Rental> rentals;
+    vector<Transaction> transactions;
 };

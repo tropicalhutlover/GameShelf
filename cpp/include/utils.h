@@ -1,38 +1,44 @@
 #pragma once
+
 #include <string>
 #include <vector>
+
 #include "models.h"
+
+using namespace std;
 
 namespace util {
 
-// text
-std::string trim(const std::string& s);                      // removes spaces, tabs, \r, \n at both ends
-bool hasControlChars(const std::string& s);                  // true if any character is below ASCII 32 or is 127
-std::string fit(const std::string& text, size_t width);      // pad to width; if longer, cut to width-3 + "..."
-std::string padRight(const std::string& text, size_t width); // pad only, never cuts
-bool parseInt(const std::string& s, int& out);               // whole numbers only, optional leading '-'
-bool isValidEmail(const std::string& s);                     // must contain '@' and '.'
+string trim(const string& s);
+bool hasControlChars(const string& s);
+bool isAscii(const string& s);
+string fit(const string& text, size_t width);
+string padRight(const string& text, size_t width);
 
-// splitCsvLine throws std::runtime_error if the line is malformed (storage turns that
-// into "Data file is damaged: <path> (line <n>)").
-std::vector<std::string> splitCsvLine(const std::string& line);
-std::string joinCsvLine(const std::vector<std::string>& fields);
+bool parseSignedInt(const string& s, int& out);
+bool parseWholeInt(const string& s, int& out);
+bool parseMoney(const string& s, Cents& out, bool allowNegative = false);
+string formatAmount(Cents c);
+string formatMoney(Cents c);
 
-// money
-bool parseMoney(const std::string& s, Cents& out);   // "2500", "2500.5", "2500.00" -> centavos. No sign, max 2 decimals.
-std::string formatAmount(Cents c);                   // "2500.00"      (CSV format)
-std::string formatMoney(Cents c);                    // "PHP 2500.00"  (screen format)
+bool isValidEmail(const string& s);
+bool isValidDate(const string& s);
+string today();
+string addDays(const string& date, int days);
 
-// dates (YYYY-MM-DD strings; they compare correctly with < and >)
-bool isValidDate(const std::string& s);
-std::string today();                                 // GAME_STORE_TODAY if set and valid, else the system date
-std::string addDays(const std::string& date, int days);
+string nextId(const string& prefix, const vector<string>& ids);
+string idSuffix(const string& prefix, const string& id);
 
-// console input
-std::string readLine(const std::string& prompt);     // re-asks on control characters; exits cleanly on end of input
-int readMenuChoice(int last);                        // prints "> ", validates 0..last, with the spec's messages
-void pressEnter();                                   // "Press Enter to continue..."
-void printHeading(const std::string& title);         // 60 '=' / "  TITLE" / 60 '='
+vector<string> splitCsvLine(const string& line);
+string joinCsvLine(const vector<string>& fields);
+
+string readLine(const string& prompt);
+int readMenuChoice(int last);
+bool readYesNoStrict(const string& prompt, bool& value);
+bool readConfirm(const string& message);
+void pressEnter();
+void printHeading(const string& title);
+void printTitle(const string& title);
 void printLine(char c = '=', int width = 60);
 
-} 
+}
