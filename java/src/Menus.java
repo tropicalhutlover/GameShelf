@@ -124,9 +124,20 @@ public class Menus {
                 return;
             } else if (choice == 1) {
                 browseGames(user);
-            } else {
-                System.out.println("***PLACEHOLDER***");
-                pause();
+            } else if (choice == 2) {
+                myCart(user);
+            } else if (choice == 3) {
+                myWishlist(user);
+            } else if (choice == 4) {
+                myWallet(user);
+            } else if (choice == 5) {
+                myLibrary(user);
+            } else if (choice == 6) {
+                myRentals(user);
+            } else if (choice == 7) {
+                orderHistory(user);
+            } else if (choice == 8) {
+                myProfile(user);
             }
         }
     }
@@ -199,9 +210,390 @@ public class Menus {
             int choice = readMenuChoice(3);
             if (choice == 0) {
                 return;
-            } else {
-                System.out.println("***PLACEHOLDER***");
+            } else if (choice == 1) {
+                try {
+                    int qty = 1;
+                    if (!"Digital".equals(g.format)) {
+                        String rawQty = prompt("Quantity: ");
+                        try {
+                            qty = Integer.parseInt(rawQty);
+                        } catch (NumberFormatException e) {
+                            throw new SystemException("Invalid quantity. Enter a whole number of 1 or more.");
+                        }
+                    }
+                    logic.addToCart(user, g.gameId, "BUY", 0, qty);
+                    System.out.println("Added to your cart.");
+                } catch (SystemException e) {
+                    System.out.println(e.getMessage());
+                }
+            } else if (choice == 2) {
+                try {
+                    if ("Digital".equals(g.format)) {
+                        throw new SystemException("Digital games cannot be rented.");
+                    }
+                    if (!g.isRentable) {
+                        throw new SystemException("This game is not available for rent.");
+                    }
+                    if (logic.hasOverdueRental(user.userId)) {
+                        throw new SystemException("You have an overdue rental. Return it before renting again.");
+                    }
+                    String rawDays = prompt("Rental period (3, 7, or 14 days): ");
+                    int days;
+                    try {
+                        days = Integer.parseInt(rawDays);
+                    } catch (NumberFormatException e) {
+                        throw new SystemException("Rental period must be 3, 7, or 14 days.");
+                    }
+                    if (days != 3 && days != 7 && days != 14) {
+                        throw new SystemException("Rental period must be 3, 7, or 14 days.");
+                    }
+                    String rawQty = prompt("Quantity: ");
+                    int qty;
+                    try {
+                        qty = Integer.parseInt(rawQty);
+                    } catch (NumberFormatException e) {
+                        throw new SystemException("Invalid quantity. Enter a whole number of 1 or more.");
+                    }
+                    logic.addToCart(user, g.gameId, "RENT", days, qty);
+                    System.out.println("Added to your cart.");
+                } catch (SystemException e) {
+                    System.out.println(e.getMessage());
+                }
+            } else if (choice == 3) {
+                try {
+                    logic.addToWishlist(user, g.gameId);
+                    System.out.println("Added to your wishlist.");
+                } catch (SystemException e) {
+                    System.out.println(e.getMessage());
+                }
             }
         }
+    }
+
+    private void myWallet(User user) {
+        while (true) {
+            System.out.println("MY WALLET");
+            System.out.println("Balance: PHP " + CsvUtil.formatDecimal(user.walletBalance));
+            System.out.println();
+            System.out.println("1. Add funds");
+            System.out.println("2. Transaction history");
+            System.out.println("0. Back");
+            int choice = readMenuChoice(2);
+            if (choice == 0) {
+                return;
+            } else if (choice == 1) {
+                String raw = prompt("Amount to add: ");
+                try {
+                    double amount = Double.parseDouble(raw);
+                    logic.addFunds(user, amount);
+                    System.out.println("Added PHP " + CsvUtil.formatDecimal(amount)
+                            + " to your wallet. New balance: PHP "
+                            + CsvUtil.formatDecimal(user.walletBalance) + ".");
+                } catch (NumberFormatException e) {
+                    System.out.println("Invalid amount. Enter a number greater than 0.");
+                } catch (SystemException e) {
+                    System.out.println(e.getMessage());
+                }
+            } else if (choice == 2) {
+                List<Transaction> txs = logic.getUserTransactions(user.userId);
+                if (txs.isEmpty()) {
+                    System.out.println("No transactions yet.");
+                } else {
+                    System.out.printf("%-12s%-10s%-14s%-14s%s%n",
+                            "Date", "Type", "Amount", "Balance", "Order");
+                    for (Transaction t : txs) {
+                        System.out.printf("%-12s%-10s%-14s%-14s%s%n",
+                                t.date,
+                                t.type,
+                                "PHP " + CsvUtil.formatDecimal(t.amount),
+                                "PHP " + CsvUtil.formatDecimal(t.balanceAfter),
+                                t.orderId);
+                    }
+                }
+                pause();
+            }
+        }
+    }
+
+    private void myLibrary(User user) {
+        System.out.println("MY LIBRARY");
+        List<Logic.LibraryEntry> entries = logic.getUserLibrary(user.userId);
+        if (entries.isEmpty()) {
+            System.out.println("You do not own any digital games yet.");
+        } else {
+            System.out.printf("%-6s%-32s%s%n", "ID", "Title", "Purchased");
+            for (Logic.LibraryEntry entry : entries) {
+                String title = entry.title.length() > 32
+                        ? entry.title.substring(0, 29) + "..."
+                        : entry.title;
+                System.out.printf("%-6s%-32s%s%n", entry.gameId, title, entry.purchasedDate);
+            }
+        }
+        pause();
+    }
+
+    private void orderHistory(User user) {
+        while (true) {
+            System.out.println("ORDER HISTORY");
+            List<Order> orders = logic.getUserOrders(user.userId);
+            if (orders.isEmpty()) {
+                System.out.println("You have no orders yet.");
+                pause();
+                return;
+            }
+            System.out.printf("%-6s%-12s%-11s%-14s%s%n",
+                    "ID", "Date", "Method", "Total", "Status");
+            for (Order o : orders) {
+                System.out.printf("%-6s%-12s%-11s%-14s%s%n",
+                        o.orderId,
+                        o.orderDate,
+                        o.deliveryMethod,
+                        "PHP " + CsvUtil.formatDecimal(o.total),
+                        o.status);
+            }
+            String input = prompt("Enter an order ID to view its items (0 to go back): ");
+            if ("0".equals(input)) {
+                return;
+            }
+            try {
+                Order order = logic.findUserOrder(user.userId, input);
+                List<OrderItem> items = logic.getOrderItems(order.orderId);
+                System.out.println("Order " + order.orderId + " (" + order.deliveryMethod + ") - " + order.status);
+                System.out.printf("%-27s%-14s%-5s%s%n", "Game", "Type", "Qty", "Line Total");
+                for (OrderItem item : items) {
+                    Game g = logic.findGameByIdIncludingDelisted(item.gameId);
+                    String title = (g != null) ? g.title : item.gameId;
+                    if (title.length() > 26) {
+                        title = title.substring(0, 23) + "...";
+                    }
+                    String type = "RENT".equals(item.mode)
+                            ? "Rent " + item.rentalDays + " days"
+                            : "Buy";
+                    System.out.printf("%-27s%-14s%-5dPHP %s%n",
+                            title, type, item.quantity, CsvUtil.formatDecimal(item.lineTotal));
+                }
+                pause();
+            } catch (SystemException e) {
+                System.out.println(e.getMessage());
+            }
+        }
+    }
+
+    private void myProfile(User user) {
+        while (true) {
+            System.out.println("MY PROFILE");
+            System.out.println("Username : " + user.username);
+            System.out.println("Full name: " + user.fullName);
+            System.out.println("Email    : " + user.email);
+            System.out.println();
+            System.out.println("1. Edit full name");
+            System.out.println("2. Edit email");
+            System.out.println("0. Back");
+            int choice = readMenuChoice(2);
+            if (choice == 0) {
+                return;
+            } else if (choice == 1) {
+                String newName = prompt("Full name: ");
+                try {
+                    logic.updateFullName(user, newName);
+                    System.out.println("Profile updated.");
+                } catch (SystemException e) {
+                    System.out.println(e.getMessage());
+                }
+            } else if (choice == 2) {
+                String newEmail = prompt("Email: ");
+                try {
+                    logic.updateEmail(user, newEmail);
+                    System.out.println("Profile updated.");
+                } catch (SystemException e) {
+                    System.out.println(e.getMessage());
+                }
+            }
+        }
+    }
+
+    private void myCart(User user) {
+        while (true) {
+            List<CartItem> items = logic.getUserCart(user.userId);
+            if (items.isEmpty()) {
+                System.out.println("Your cart is empty.");
+                return;
+            }
+            System.out.println("MY CART");
+            System.out.printf("%-3s%-27s%-14s%-5s%s%n", "#", "Game", "Type", "Qty", "Amount");
+            double subtotal = 0.0;
+            for (int i = 0; i < items.size(); i++) {
+                CartItem item = items.get(i);
+                Game g = logic.findGameByIdIncludingDelisted(item.gameId);
+                String title = (g != null) ? g.title : item.gameId;
+                if (title.length() > 26) {
+                    title = title.substring(0, 23) + "...";
+                }
+                String type = "RENT".equals(item.mode)
+                        ? "Rent " + item.rentalDays + " days"
+                        : "Buy";
+                double lineTotal = logic.getCartItemLineTotal(item);
+                subtotal += lineTotal;
+                System.out.printf("%-3d%-27s%-14s%-5dPHP %s%n",
+                        i + 1, title, type, item.quantity, CsvUtil.formatDecimal(lineTotal));
+            }
+            System.out.println("Subtotal: PHP " + CsvUtil.formatDecimal(subtotal));
+            System.out.println("Total   : PHP " + CsvUtil.formatDecimal(subtotal));
+            System.out.println();
+            System.out.println("1. Remove an item");
+            System.out.println("2. Checkout");
+            System.out.println("0. Back");
+
+            int choice = readMenuChoice(2);
+            if (choice == 0) {
+                return;
+            } else if (choice == 1) {
+                String raw = prompt("Item number to remove: ");
+                try {
+                    int idx = Integer.parseInt(raw);
+                    logic.removeFromCart(user, idx);
+                    System.out.println("Item removed.");
+                } catch (NumberFormatException e) {
+                    System.out.println("Invalid item number.");
+                } catch (SystemException e) {
+                    System.out.println(e.getMessage());
+                }
+            } else if (choice == 2) {
+                handleCheckout(user, subtotal);
+                return;
+            }
+        }
+    }
+
+    private void handleCheckout(User user, double total) {
+        List<CartItem> items = logic.getUserCart(user.userId);
+        if (items.isEmpty()) {
+            System.out.println("Your cart is empty.");
+            return;
+        }
+
+        String method = "Email";
+        String address = "N/A";
+        if (logic.cartHasPhysicalOrBoard(user.userId)) {
+            System.out.println("Delivery method:");
+            System.out.println("1. Pick-up");
+            System.out.println("2. Delivery");
+            int dChoice;
+            while (true) {
+                String raw = prompt("> ");
+                try {
+                    dChoice = Integer.parseInt(raw);
+                    if (dChoice == 1 || dChoice == 2) break;
+                    System.out.println("Invalid choice. Enter a number from 0 to 2.");
+                } catch (NumberFormatException e) {
+                    System.out.println("Invalid input. Enter a number.");
+                }
+            }
+            if (dChoice == 1) {
+                method = "Pick-up";
+            } else {
+                method = "Delivery";
+                address = prompt("Delivery address: ");
+                if (address.isEmpty()) {
+                    System.out.println("A delivery address is required.");
+                    return;
+                }
+            }
+        }
+
+        System.out.println("Total to pay: PHP " + CsvUtil.formatDecimal(total)
+                + " (wallet balance: PHP " + CsvUtil.formatDecimal(user.walletBalance) + ")");
+        String confirm;
+        while (true) {
+            confirm = prompt("Confirm payment? (y/n) ");
+            if ("y".equalsIgnoreCase(confirm) || "n".equalsIgnoreCase(confirm)) break;
+        }
+        if ("n".equalsIgnoreCase(confirm)) {
+            System.out.println("Checkout cancelled.");
+            return;
+        }
+
+        try {
+            List<Order> created = logic.checkout(user, method, address);
+            for (Order o : created) {
+                System.out.println("Order " + o.orderId + " placed (" + o.deliveryMethod
+                        + "). Status: " + o.status + ".");
+                System.out.println("Total paid: PHP " + CsvUtil.formatDecimal(o.total) + ".");
+            }
+        } catch (SystemException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+
+    private void myWishlist(User user) {
+        while (true) {
+            List<Game> games = logic.getUserWishlistGames(user.userId);
+            if (games.isEmpty()) {
+                System.out.println("Your wishlist is empty.");
+                return;
+            }
+            System.out.println("MY WISHLIST");
+            System.out.printf("%-3s%-27s%-10s%s%n", "#", "Game", "Format", "Price");
+            for (int i = 0; i < games.size(); i++) {
+                Game g = games.get(i);
+                String title = g.title.length() > 26 ? g.title.substring(0, 23) + "..." : g.title;
+                System.out.printf("%-3d%-27s%-10sPHP %s%n",
+                        i + 1, title, g.format, CsvUtil.formatDecimal(g.price));
+            }
+            System.out.println();
+            System.out.println("1. Remove an item");
+            System.out.println("2. Move an item to cart");
+            System.out.println("0. Back");
+
+            int choice = readMenuChoice(2);
+            if (choice == 0) {
+                return;
+            } else if (choice == 1) {
+                String raw = prompt("Item number to remove: ");
+                try {
+                    int idx = Integer.parseInt(raw);
+                    logic.removeFromWishlist(user, idx);
+                    System.out.println("Removed from your wishlist.");
+                } catch (NumberFormatException e) {
+                    System.out.println("Invalid item number.");
+                } catch (SystemException e) {
+                    System.out.println(e.getMessage());
+                }
+            } else if (choice == 2) {
+                String raw = prompt("Item number to move to cart: ");
+                try {
+                    int idx = Integer.parseInt(raw);
+                    logic.moveWishlistToCart(user, idx);
+                    System.out.println("Moved to your cart.");
+                } catch (NumberFormatException e) {
+                    System.out.println("Invalid item number.");
+                } catch (SystemException e) {
+                    System.out.println(e.getMessage());
+                }
+            }
+        }
+    }
+
+    private void myRentals(User user) {
+        System.out.println("MY RENTALS");
+        List<Rental> rentals = logic.getUserRentals(user.userId);
+        if (rentals.isEmpty()) {
+            System.out.println("You have no rentals.");
+        } else {
+            System.out.printf("%-6s%-26s%-12s%-12s%-12s%s%n",
+                    "ID", "Game", "Rented", "Due", "Returned", "Status");
+            for (Rental r : rentals) {
+                Game g = logic.findGameByIdIncludingDelisted(r.gameId);
+                String title = (g != null) ? g.title : r.gameId;
+                if (title.length() > 25) {
+                    title = title.substring(0, 22) + "...";
+                }
+                String returned = (r.returnDate == null || r.returnDate.isEmpty()) ? "-" : r.returnDate;
+                String status = logic.getEffectiveRentalStatus(r);
+                System.out.printf("%-6s%-26s%-12s%-12s%-12s%s%n",
+                        r.rentalId, title, r.startDate, r.dueDate, returned, status);
+            }
+        }
+        pause();
     }
 }
