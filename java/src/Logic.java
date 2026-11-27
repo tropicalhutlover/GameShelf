@@ -1,0 +1,607 @@
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+public class Logic {
+    private final Storage storage;
+
+    public Logic(Storage storage) {
+        this.storage = storage;
+    }
+
+    public String nextId(String prefix, List<String> existingIds) {
+        int max = 0;
+        for (String id : existingIds) {
+            if (id != null && id.startsWith(prefix)) {
+                try {
+                    int num = Integer.parseInt(id.substring(prefix.length()));
+                    if (num > max) max = num;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return String.format("%s%03d", prefix, max + 1);
+    }
+
+    public void validateNoControlChars(String input) {
+        if (input == null) return;
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (c < 32 || c == 127) {
+                throw new SystemException("Input contains invalid characters.");
+            }
+        }
+    }
+
+    public User login(String username, String password) {
+        validateNoControlChars(username);
+        validateNoControlChars(password);
+        String hashed = CsvUtil.sha256(password);
+
+        for (User u : storage.users) {
+            if (u.username.equals(username) && u.password.equals(hashed)) {
+                if ("Deactivated".equals(u.status)) {
+                    throw new SystemException("This account has been deactivated.");
+                }
+                return u;
+            }
+        }
+        throw new SystemException("Incorrect username or password.");
+    }
+
+    public void register(String username, String password, String fullName, String email) {
+        validateNoControlChars(username);
+        validateNoControlChars(password);
+        validateNoControlChars(fullName);
+        validateNoControlChars(email);
+
+        if (!username.matches("^[A-Za-z0-9_]{3,20}$")) {
+            throw new SystemException("Username must be 3-20 letters, numbers, or underscores.");
+        }
+        for (User u : storage.users) {
+            if (u.username.equals(username)) {
+                throw new SystemException("Username already taken.");
+            }
+        }
+        if (password.length() < 6) {
+            throw new SystemException("Password must be at least 6 characters.");
+        }
+        if (fullName.isEmpty() || fullName.length() > 40) {
+            throw new SystemException("Full name must be 1-40 characters.");
+        }
+        if (!email.contains("@") || !email.contains(".")) {
+            throw new SystemException("Enter a valid email address.");
+        }
+
+        List<String> ids = new ArrayList<>();
+        for (User u : storage.users) ids.add(u.userId);
+        String newId = nextId("U", ids);
+
+        User newUser = new User(newId, username, CsvUtil.sha256(password),
+                fullName, email, "user", 0.00, "Active");
+        storage.users.add(newUser);
+        storage.saveUsers();
+    }
+
+    public List<Game> getCatalogGames() {
+        List<Game> visible = new ArrayList<>();
+        for (Game g : storage.games) {
+            if (!"Delisted".equals(g.status)) {
+                visible.add(g);
+            }
+        }
+        return visible;
+    }
+
+    public Game findVisibleGame(String gameId) {
+        for (Game g : storage.games) {
+            if (g.gameId.equalsIgnoreCase(gameId) && !"Delisted".equals(g.status)) {
+                return g;
+            }
+        }
+        throw new SystemException("Game not found.");
+    }
+
+    public String today() {
+        String override = System.getenv("GAME_STORE_TODAY");
+        if (override != null && !override.trim().isEmpty()) {
+            try {
+                return LocalDate.parse(override.trim()).toString();
+            } catch (DateTimeParseException ignored) {
+            }
+        }
+        return LocalDate.now().toString();
+    }
+
+    public Game findGameByIdIncludingDelisted(String gameId) {
+        for (Game g : storage.games) {
+            if (g.gameId.equalsIgnoreCase(gameId)) {
+                return g;
+            }
+        }
+        return null;
+    }
+
+    public void updateFullName(User user, String newFullName) {
+        validateNoControlChars(newFullName);
+        if (newFullName.isEmpty() || newFullName.length() > 40) {
+            throw new SystemException("Full name must be 1-40 characters.");
+        }
+        user.fullName = newFullName;
+        storage.saveUsers();
+    }
+
+    public void updateEmail(User user, String newEmail) {
+        validateNoControlChars(newEmail);
+        if (!newEmail.contains("@") || !newEmail.contains(".")) {
+            throw new SystemException("Enter a valid email address.");
+        }
+        user.email = newEmail;
+        storage.saveUsers();
+    }
+
+    public void addFunds(User user, double amount) {
+        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
+            throw new SystemException("Invalid amount. Enter a number greater than 0.");
+        }
+        if (amount > 100000.00) {
+            throw new SystemException("The maximum top-up is PHP 100000.00.");
+        }
+        user.walletBalance += amount;
+
+        List<String> txIds = new ArrayList<>();
+        for (Transaction t : storage.transactions) txIds.add(t.transactionId);
+        String txId = nextId("T", txIds);
+
+        Transaction tx = new Transaction(
+                txId, user.userId, today(), "TOP_UP",
+                amount, user.walletBalance, "N/A"
+        );
+        storage.transactions.add(tx);
+        storage.saveUsers();
+        storage.saveTransactions();
+    }
+
+    public List<Transaction> getUserTransactions(String userId) {
+        List<Transaction> result = new ArrayList<>();
+        for (Transaction t : storage.transactions) {
+            if (t.userId.equals(userId)) {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
+    public static class LibraryEntry {
+        public final String gameId;
+        public final String title;
+        public final String purchasedDate;
+
+        public LibraryEntry(String gameId, String title, String purchasedDate) {
+            this.gameId = gameId;
+            this.title = title;
+            this.purchasedDate = purchasedDate;
+        }
+    }
+
+    public List<LibraryEntry> getUserLibrary(String userId) {
+        List<LibraryEntry> library = new ArrayList<>();
+        for (Order o : storage.orders) {
+            if (!o.userId.equals(userId)) continue;
+            for (OrderItem item : storage.orderItems) {
+                if (!item.orderId.equals(o.orderId)) continue;
+                if (!"BUY".equals(item.mode)) continue;
+                Game g = findGameByIdIncludingDelisted(item.gameId);
+                if (g != null && "Digital".equals(g.format)) {
+                    library.add(new LibraryEntry(g.gameId, g.title, o.orderDate));
+                }
+            }
+        }
+        return library;
+    }
+
+    public List<Order> getUserOrders(String userId) {
+        List<Order> result = new ArrayList<>();
+        for (Order o : storage.orders) {
+            if (o.userId.equals(userId)) {
+                result.add(o);
+            }
+        }
+        return result;
+    }
+
+    public Order findUserOrder(String userId, String orderId) {
+        for (Order o : storage.orders) {
+            if (o.userId.equals(userId) && o.orderId.equalsIgnoreCase(orderId)) {
+                return o;
+            }
+        }
+        throw new SystemException("Order not found.");
+    }
+
+    public List<OrderItem> getOrderItems(String orderId) {
+        List<OrderItem> result = new ArrayList<>();
+        for (OrderItem item : storage.orderItems) {
+            if (item.orderId.equals(orderId)) {
+                result.add(item);
+            }
+        }
+        return result;
+    }
+
+    public boolean ownsDigitalGame(String userId, String gameId) {
+        for (Order o : storage.orders) {
+            if (!o.userId.equals(userId)) continue;
+            for (OrderItem item : storage.orderItems) {
+                if (item.orderId.equals(o.orderId)
+                        && "BUY".equals(item.mode)
+                        && item.gameId.equalsIgnoreCase(gameId)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public String getEffectiveRentalStatus(Rental r) {
+        if ((r.returnDate == null || r.returnDate.isEmpty())
+                && today().compareTo(r.dueDate) > 0) {
+            return "Overdue";
+        }
+        return r.status;
+    }
+
+    public boolean hasOverdueRental(String userId) {
+        for (Rental r : storage.rentals) {
+            if (r.userId.equals(userId) && "Overdue".equals(getEffectiveRentalStatus(r))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public List<Rental> getUserRentals(String userId) {
+        List<Rental> result = new ArrayList<>();
+        for (Rental r : storage.rentals) {
+            if (r.userId.equals(userId)) {
+                result.add(r);
+            }
+        }
+        return result;
+    }
+
+    public int getCartQuantityForGame(String userId, String gameId) {
+        int total = 0;
+        for (CartItem c : storage.cart) {
+            if (c.userId.equals(userId) && c.gameId.equalsIgnoreCase(gameId)) {
+                total += c.quantity;
+            }
+        }
+        return total;
+    }
+
+    public void addToCart(User user, String gameId, String mode, int rentalDays, int quantity) {
+        Game g = findVisibleGame(gameId);
+
+        if ("RENT".equals(mode)) {
+            if ("Digital".equals(g.format)) {
+                throw new SystemException("Digital games cannot be rented.");
+            }
+            if (!g.isRentable) {
+                throw new SystemException("This game is not available for rent.");
+            }
+            if (hasOverdueRental(user.userId)) {
+                throw new SystemException("You have an overdue rental. Return it before renting again.");
+            }
+            if (rentalDays != 3 && rentalDays != 7 && rentalDays != 14) {
+                throw new SystemException("Rental period must be 3, 7, or 14 days.");
+            }
+        } else {
+            rentalDays = 0;
+        }
+
+        if ("Digital".equals(g.format)) {
+            if (ownsDigitalGame(user.userId, g.gameId)) {
+                throw new SystemException("You already own this game.");
+            }
+            if (getCartQuantityForGame(user.userId, g.gameId) > 0) {
+                throw new SystemException("This game is already in your cart.");
+            }
+            storage.cart.add(new CartItem(user.userId, g.gameId, "BUY", 0, 1));
+            storage.saveCart();
+            return;
+        }
+
+        if (quantity < 1) {
+            throw new SystemException("Invalid quantity. Enter a whole number of 1 or more.");
+        }
+        if ("Out of Stock".equals(g.status) || g.stock <= 0) {
+            throw new SystemException("This game is out of stock.");
+        }
+        int alreadyInCart = getCartQuantityForGame(user.userId, g.gameId);
+        if (alreadyInCart + quantity > g.stock) {
+            throw new SystemException("Only " + g.stock + " copies available.");
+        }
+
+        for (CartItem existing : storage.cart) {
+            if (existing.userId.equals(user.userId)
+                    && existing.gameId.equals(g.gameId)
+                    && existing.mode.equals(mode)
+                    && existing.rentalDays == rentalDays) {
+                existing.quantity += quantity;
+                storage.saveCart();
+                return;
+            }
+        }
+
+        storage.cart.add(new CartItem(user.userId, g.gameId, mode, rentalDays, quantity));
+        storage.saveCart();
+    }
+
+    public List<CartItem> getUserCart(String userId) {
+        List<CartItem> result = new ArrayList<>();
+        for (CartItem c : storage.cart) {
+            if (c.userId.equals(userId)) {
+                result.add(c);
+            }
+        }
+        return result;
+    }
+
+    public double getCartItemLineTotal(CartItem item) {
+        Game g = findGameByIdIncludingDelisted(item.gameId);
+        if (g == null) return 0.0;
+        double unitPrice = "RENT".equals(item.mode) ? g.getRentalFee(item.rentalDays) : g.price;
+        return unitPrice * item.quantity;
+    }
+
+    public void removeFromCart(User user, int oneBasedIndex) {
+        List<CartItem> userCart = getUserCart(user.userId);
+        if (oneBasedIndex < 1 || oneBasedIndex > userCart.size()) {
+            throw new SystemException("Invalid item number.");
+        }
+        CartItem toRemove = userCart.get(oneBasedIndex - 1);
+        storage.cart.remove(toRemove);
+        storage.saveCart();
+    }
+
+    public void addToWishlist(User user, String gameId) {
+        Game g = findVisibleGame(gameId);
+        for (WishlistItem w : storage.wishlist) {
+            if (w.userId.equals(user.userId) && w.gameId.equals(g.gameId)) {
+                throw new SystemException("Game is already in your wishlist.");
+            }
+        }
+        storage.wishlist.add(new WishlistItem(user.userId, g.gameId));
+        storage.saveWishlist();
+    }
+
+    public List<Game> getUserWishlistGames(String userId) {
+        List<Game> result = new ArrayList<>();
+        for (WishlistItem w : storage.wishlist) {
+            if (w.userId.equals(userId)) {
+                Game g = findGameByIdIncludingDelisted(w.gameId);
+                if (g != null && !"Delisted".equals(g.status)) {
+                    result.add(g);
+                }
+            }
+        }
+        return result;
+    }
+
+    public void removeFromWishlist(User user, int oneBasedIndex) {
+        List<Game> games = getUserWishlistGames(user.userId);
+        if (oneBasedIndex < 1 || oneBasedIndex > games.size()) {
+            throw new SystemException("Invalid item number.");
+        }
+        String targetGameId = games.get(oneBasedIndex - 1).gameId;
+        storage.wishlist.removeIf(w -> w.userId.equals(user.userId) && w.gameId.equals(targetGameId));
+        storage.saveWishlist();
+    }
+
+    public void moveWishlistToCart(User user, int oneBasedIndex) {
+        List<Game> games = getUserWishlistGames(user.userId);
+        if (oneBasedIndex < 1 || oneBasedIndex > games.size()) {
+            throw new SystemException("Invalid item number.");
+        }
+        String targetGameId = games.get(oneBasedIndex - 1).gameId;
+        addToCart(user, targetGameId, "BUY", 0, 1);
+        storage.wishlist.removeIf(w -> w.userId.equals(user.userId) && w.gameId.equals(targetGameId));
+        storage.saveWishlist();
+    }
+
+
+    public boolean cartHasPhysicalOrBoard(String userId) {
+        for (CartItem item : getUserCart(userId)) {
+            Game g = findGameByIdIncludingDelisted(item.gameId);
+            if (g != null && !"Digital".equals(g.format)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public List<Order> checkout(User user, String physicalDeliveryMethod, String deliveryAddress) {
+        List<CartItem> userCart = getUserCart(user.userId);
+        if (userCart.isEmpty()) {
+            throw new SystemException("Your cart is empty.");
+        }
+
+        boolean hasPhysical = cartHasPhysicalOrBoard(user.userId);
+        String cleanAddress = "N/A";
+        if (hasPhysical) {
+            if ("Delivery".equals(physicalDeliveryMethod)) {
+                if (deliveryAddress == null || deliveryAddress.trim().isEmpty()) {
+                    throw new SystemException("A delivery address is required.");
+                }
+                validateNoControlChars(deliveryAddress.trim());
+                cleanAddress = deliveryAddress.trim();
+            } else {
+                physicalDeliveryMethod = "Pick-up";
+            }
+        }
+
+        double grandTotal = 0.0;
+        boolean hasRentals = false;
+        Map<String, Integer> requestedStockByGame = new HashMap<>();
+
+        for (CartItem item : userCart) {
+            Game g = findGameByIdIncludingDelisted(item.gameId);
+            if (g == null || "Delisted".equals(g.status)) {
+                throw new SystemException("Game not found.");
+            }
+            grandTotal += getCartItemLineTotal(item);
+            if ("RENT".equals(item.mode)) {
+                hasRentals = true;
+            }
+            if (!"Digital".equals(g.format)) {
+                requestedStockByGame.merge(g.gameId, item.quantity, Integer::sum);
+            }
+        }
+
+        if (user.walletBalance + 1e-9 < grandTotal) {
+            throw new SystemException("Insufficient wallet balance. Total is PHP "
+                    + CsvUtil.formatDecimal(grandTotal) + " but you have PHP "
+                    + CsvUtil.formatDecimal(user.walletBalance) + ".");
+        }
+
+        for (Map.Entry<String, Integer> entry : requestedStockByGame.entrySet()) {
+            Game g = findGameByIdIncludingDelisted(entry.getKey());
+            if ("Out of Stock".equals(g.status) || g.stock < entry.getValue()) {
+                throw new SystemException("Not enough stock for " + g.title + ".");
+            }
+        }
+
+        for (CartItem item : userCart) {
+            Game g = findGameByIdIncludingDelisted(item.gameId);
+            if ("Digital".equals(g.format) && ownsDigitalGame(user.userId, g.gameId)) {
+                throw new SystemException("You already own " + g.title + ".");
+            }
+        }
+
+        if (hasRentals && hasOverdueRental(user.userId)) {
+            throw new SystemException("You have an overdue rental. Return it before renting again.");
+        }
+
+        String currentDate = today();
+        user.walletBalance -= grandTotal;
+        if (user.walletBalance < 0) user.walletBalance = 0.0;
+
+        for (Map.Entry<String, Integer> entry : requestedStockByGame.entrySet()) {
+            Game g = findGameByIdIncludingDelisted(entry.getKey());
+            g.stock -= entry.getValue();
+            if (g.stock <= 0) {
+                g.stock = 0;
+                g.status = "Out of Stock";
+            }
+        }
+
+        List<CartItem> digitalItems = new ArrayList<>();
+        List<CartItem> physicalItems = new ArrayList<>();
+        for (CartItem item : userCart) {
+            Game g = findGameByIdIncludingDelisted(item.gameId);
+            if ("Digital".equals(g.format)) {
+                digitalItems.add(item);
+            } else {
+                physicalItems.add(item);
+            }
+        }
+
+        double runningBalance = user.walletBalance + grandTotal;
+        List<Order> createdOrders = new ArrayList<>();
+
+        if (!digitalItems.isEmpty()) {
+            runningBalance = createOrderAndRecords(
+                    user, digitalItems, currentDate, "Email", "N/A", "Completed",
+                    runningBalance, createdOrders
+            );
+        }
+        if (!physicalItems.isEmpty()) {
+            createOrderAndRecords(
+                    user, physicalItems, currentDate, physicalDeliveryMethod, cleanAddress, "Processing",
+                    runningBalance, createdOrders
+            );
+        }
+
+        storage.cart.removeIf(c -> c.userId.equals(user.userId));
+
+        storage.saveUsers();
+        storage.saveGames();
+        storage.saveOrders();
+        storage.saveOrderItems();
+        storage.saveRentals();
+        storage.saveTransactions();
+        storage.saveCart();
+
+        return createdOrders;
+    }
+
+    private double createOrderAndRecords(User user, List<CartItem> items, String currentDate,
+                                         String deliveryMethod, String deliveryAddress,
+                                         String status, double balanceBeforeOrder,
+                                         List<Order> createdOrders) {
+        List<String> orderIds = new ArrayList<>();
+        for (Order o : storage.orders) orderIds.add(o.orderId);
+        String orderId = nextId("O", orderIds);
+
+        double orderTotal = 0.0;
+        double buySum = 0.0;
+        double rentSum = 0.0;
+
+        for (CartItem item : items) {
+            double lineTotal = getCartItemLineTotal(item);
+            orderTotal += lineTotal;
+            if ("BUY".equals(item.mode)) {
+                buySum += lineTotal;
+            } else {
+                rentSum += lineTotal;
+                String dueDate = LocalDate.parse(currentDate).plusDays(item.rentalDays).toString();
+                for (int copy = 0; copy < item.quantity; copy++) {
+                    List<String> rentalIds = new ArrayList<>();
+                    for (Rental r : storage.rentals) rentalIds.add(r.rentalId);
+                    String rentalId = nextId("R", rentalIds);
+                    storage.rentals.add(new Rental(
+                            rentalId, orderId, user.userId, item.gameId,
+                            currentDate, dueDate, "", "Active"
+                    ));
+                }
+            }
+            storage.orderItems.add(new OrderItem(
+                    orderId, item.gameId, item.mode, item.rentalDays, item.quantity, lineTotal
+            ));
+        }
+
+        Order order = new Order(
+                orderId, user.userId, currentDate, deliveryMethod,
+                deliveryAddress, orderTotal, status
+        );
+        storage.orders.add(order);
+        createdOrders.add(order);
+
+        double balance = balanceBeforeOrder;
+        if (buySum > 0) {
+            balance -= buySum;
+            if (balance < 0) balance = 0.0;
+            List<String> txIds = new ArrayList<>();
+            for (Transaction t : storage.transactions) txIds.add(t.transactionId);
+            storage.transactions.add(new Transaction(
+                    nextId("T", txIds), user.userId, currentDate, "PURCHASE",
+                    buySum, balance, orderId
+            ));
+        }
+        if (rentSum > 0) {
+            balance -= rentSum;
+            if (balance < 0) balance = 0.0;
+            List<String> txIds = new ArrayList<>();
+            for (Transaction t : storage.transactions) txIds.add(t.transactionId);
+            storage.transactions.add(new Transaction(
+                    nextId("T", txIds), user.userId, currentDate, "RENTAL",
+                    rentSum, balance, orderId
+            ));
+        }
+        return balance;
+    }
+}
