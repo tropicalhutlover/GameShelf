@@ -173,9 +173,8 @@ public class Menus {
                 rentalManagement();
             } else if (choice == 5) {
                 manageCustomers();
-            } else {
-                System.out.println("***PLACEHOLDER***");
-                pause();
+            } else if (choice == 6) {
+                viewSalesAndRentalSummary();
             }
         }
     }
@@ -587,6 +586,19 @@ public class Menus {
         } catch (SystemException e) {
             System.out.println(e.getMessage());
         }
+    }
+
+    private void viewSalesAndRentalSummary() {
+        Logic.SalesRentalSummary s = logic.getSalesAndRentalSummary();
+        System.out.println("SALES AND RENTAL SUMMARY");
+        System.out.println("Orders placed          : " + s.ordersPlaced);
+        System.out.println("Sales (purchases)      : PHP " + CsvUtil.formatDecimal(s.salesTotal));
+        System.out.println("Rental income          : PHP " + CsvUtil.formatDecimal(s.rentalIncome));
+        System.out.println("Total income           : PHP " + CsvUtil.formatDecimal(s.totalIncome));
+        System.out.println("Active rentals         : " + s.activeRentals);
+        System.out.println("Overdue rentals        : " + s.overdueRentals);
+        System.out.println("Returned rentals       : " + s.returnedRentals);
+        pause();
     }
 
     private void browseGames(User user) {

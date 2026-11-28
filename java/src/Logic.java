@@ -849,4 +849,59 @@ public class Logic {
         customer.status = "Deactivated";
         storage.saveUsers();
     }
+
+    public static class SalesRentalSummary {
+        public final int ordersPlaced;
+        public final double salesTotal;
+        public final double rentalIncome;
+        public final double totalIncome;
+        public final int activeRentals;
+        public final int overdueRentals;
+        public final int returnedRentals;
+
+        public SalesRentalSummary(int ordersPlaced, double salesTotal, double rentalIncome,
+                                  double totalIncome, int activeRentals, int overdueRentals,
+                                  int returnedRentals) {
+            this.ordersPlaced = ordersPlaced;
+            this.salesTotal = salesTotal;
+            this.rentalIncome = rentalIncome;
+            this.totalIncome = totalIncome;
+            this.activeRentals = activeRentals;
+            this.overdueRentals = overdueRentals;
+            this.returnedRentals = returnedRentals;
+        }
+    }
+
+    public SalesRentalSummary getSalesAndRentalSummary() {
+        int ordersPlaced = storage.orders.size();
+
+        double salesTotal = 0.0;
+        double rentalIncome = 0.0;
+        for (OrderItem item : storage.orderItems) {
+            if ("BUY".equals(item.mode)) {
+                salesTotal += item.lineTotal;
+            } else if ("RENT".equals(item.mode)) {
+                rentalIncome += item.lineTotal;
+            }
+        }
+        double totalIncome = salesTotal + rentalIncome;
+
+        int activeRentals = 0;
+        int overdueRentals = 0;
+        int returnedRentals = 0;
+        for (Rental r : storage.rentals) {
+            if ("Returned".equals(r.status) || (r.returnDate != null && !r.returnDate.isEmpty())) {
+                returnedRentals++;
+            } else if ("Overdue".equals(getEffectiveRentalStatus(r))) {
+                overdueRentals++;
+            } else {
+                activeRentals++;
+            }
+        }
+
+        return new SalesRentalSummary(
+                ordersPlaced, salesTotal, rentalIncome, totalIncome,
+                activeRentals, overdueRentals, returnedRentals
+        );
+    }
 }
