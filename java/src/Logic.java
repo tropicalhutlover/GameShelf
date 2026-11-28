@@ -717,4 +717,21 @@ public class Logic {
         game.status = "Delisted";
         storage.saveGames();
     }
+
+    public void restockGame(Game game, int copies) {
+        if ("Digital".equals(game.format)) {
+            throw new SystemException("Digital games do not use stock.");
+        }
+        if ("Delisted".equals(game.status)) {
+            throw new SystemException("Delisted games cannot be restocked.");
+        }
+        if (copies < 1) {
+            throw new SystemException("Copies must be a whole number of 1 or more.");
+        }
+        game.stock += copies;
+        if ("Out of Stock".equals(game.status)) {
+            game.status = "Available";
+        }
+        storage.saveGames();
+    }
 }

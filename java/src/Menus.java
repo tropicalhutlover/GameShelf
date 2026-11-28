@@ -165,6 +165,8 @@ public class Menus {
                 return;
             } else if (choice == 1) {
                 manageGames();
+            } else if (choice == 2) {
+                handleRestock();
             } else {
                 System.out.println("***PLACEHOLDER***");
                 pause();
@@ -383,6 +385,30 @@ public class Menus {
                 logic.delistGame(g);
                 System.out.println("Game " + g.gameId + " delisted.");
             }
+        } catch (SystemException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+
+    private void handleRestock() {
+        String id = prompt("Game ID: ");
+        try {
+            Game g = logic.requireGameById(id);
+            if ("Digital".equals(g.format)) {
+                throw new SystemException("Digital games do not use stock.");
+            }
+            if ("Delisted".equals(g.status)) {
+                throw new SystemException("Delisted games cannot be restocked.");
+            }
+            String rawCopies = prompt("Copies to add: ");
+            int copies;
+            try {
+                copies = Integer.parseInt(rawCopies);
+            } catch (NumberFormatException e) {
+                throw new SystemException("Copies must be a whole number of 1 or more.");
+            }
+            logic.restockGame(g, copies);
+            System.out.println(g.title + " restocked. Stock is now " + g.stock + ".");
         } catch (SystemException e) {
             System.out.println(e.getMessage());
         }
