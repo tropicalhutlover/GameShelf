@@ -604,8 +604,6 @@ public class Logic {
         return balance;
     }
 
-    // ==================== ADMIN: MANAGE GAMES ====================
-
     public List<Game> getAllGames() {
         return new ArrayList<>(storage.games);
     }
@@ -733,5 +731,57 @@ public class Logic {
             game.status = "Available";
         }
         storage.saveGames();
+    }
+
+
+    public List<Order> getPendingOrders() {
+        List<Order> result = new ArrayList<>();
+        for (Order o : storage.orders) {
+            if (!"Completed".equals(o.status)) {
+                result.add(o);
+            }
+        }
+        return result;
+    }
+
+    public String getUsernameById(String userId) {
+        for (User u : storage.users) {
+            if (u.userId.equals(userId)) {
+                return u.username;
+            }
+        }
+        return userId;
+    }
+
+    public Order requirePendingOrder(String orderId) {
+        for (Order o : storage.orders) {
+            if (o.orderId.equalsIgnoreCase(orderId) && !"Completed".equals(o.status)) {
+                return o;
+            }
+        }
+        throw new SystemException("Order not found or already completed.");
+    }
+
+    public String getNextOrderStatus(Order order) {
+        if ("Completed".equals(order.status)) {
+            throw new SystemException("Order not found or already completed.");
+        }
+        if ("Processing".equals(order.status)) {
+            if ("Pick-up".equals(order.deliveryMethod)) {
+                return "Ready for Pick-up";
+            } else if ("Delivery".equals(order.deliveryMethod)) {
+                return "Out for Delivery";
+            }
+            return "Completed";
+        }
+        if ("Ready for Pick-up".equals(order.status) || "Out for Delivery".equals(order.status)) {
+            return "Completed";
+        }
+        throw new SystemException("Order not found or already completed.");
+    }
+
+    public void advanceOrderStatus(Order order) {
+        order.status = getNextOrderStatus(order);
+        storage.saveOrders();
     }
 }

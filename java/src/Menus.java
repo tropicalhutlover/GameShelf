@@ -167,6 +167,8 @@ public class Menus {
                 manageGames();
             } else if (choice == 2) {
                 handleRestock();
+            } else if (choice == 3) {
+                handleUpdateOrderStatus();
             } else {
                 System.out.println("***PLACEHOLDER***");
                 pause();
@@ -411,6 +413,41 @@ public class Menus {
             System.out.println(g.title + " restocked. Stock is now " + g.stock + ".");
         } catch (SystemException e) {
             System.out.println(e.getMessage());
+        }
+    }
+
+    private void handleUpdateOrderStatus() {
+        while (true) {
+            List<Order> pending = logic.getPendingOrders();
+            if (pending.isEmpty()) {
+                System.out.println("No orders need updating.");
+                pause();
+                return;
+            }
+
+            System.out.printf("%-6s%-12s%-14s%-11s%s%n",
+                    "ID", "Date", "Customer", "Method", "Status");
+            for (Order o : pending) {
+                String username = logic.getUsernameById(o.userId);
+                System.out.printf("%-6s%-12s%-14s%-11s%s%n",
+                        o.orderId, o.orderDate, username, o.deliveryMethod, o.status);
+            }
+
+            String input = prompt("Order ID (0 to go back): ");
+            if ("0".equals(input)) {
+                return;
+            }
+
+            try {
+                Order order = logic.requirePendingOrder(input);
+                String nextStatus = logic.getNextOrderStatus(order);
+                if (promptYesNo("Mark order " + order.orderId + " as '" + nextStatus + "'? (y/n) ")) {
+                    logic.advanceOrderStatus(order);
+                    System.out.println("Order " + order.orderId + " updated to " + order.status + ".");
+                }
+            } catch (SystemException e) {
+                System.out.println(e.getMessage());
+            }
         }
     }
 
