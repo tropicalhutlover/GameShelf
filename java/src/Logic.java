@@ -413,7 +413,6 @@ public class Logic {
         storage.saveWishlist();
     }
 
-
     public boolean cartHasPhysicalOrBoard(String userId) {
         for (CartItem item : getUserCart(userId)) {
             Game g = findGameByIdIncludingDelisted(item.gameId);
@@ -603,5 +602,119 @@ public class Logic {
             ));
         }
         return balance;
+    }
+
+    // ==================== ADMIN: MANAGE GAMES ====================
+
+    public List<Game> getAllGames() {
+        return new ArrayList<>(storage.games);
+    }
+
+    public Game requireGameById(String gameId) {
+        Game g = findGameByIdIncludingDelisted(gameId);
+        if (g == null) {
+            throw new SystemException("Game not found.");
+        }
+        return g;
+    }
+
+    public Game addGame(String title, String format, double price, boolean isRentable,
+                        double fee3, double fee7, double fee14, int stock) {
+        validateNoControlChars(title);
+        if (title == null || title.isEmpty() || title.length() > 40) {
+            throw new SystemException("Title must be 1-40 characters.");
+        }
+        if (!"Digital".equals(format) && !"Physical".equals(format) && !"Board".equals(format)) {
+            throw new SystemException("Invalid format.");
+        }
+        if (Double.isNaN(price) || Double.isInfinite(price) || price <= 0) {
+            throw new SystemException("Price must be greater than 0.");
+        }
+
+        if ("Digital".equals(format)) {
+            isRentable = false;
+            fee3 = 0.0;
+            fee7 = 0.0;
+            fee14 = 0.0;
+            stock = 0;
+        } else {
+            if (isRentable) {
+                if (Double.isNaN(fee3) || Double.isInfinite(fee3) || fee3 < 0
+                        || Double.isNaN(fee7) || Double.isInfinite(fee7) || fee7 < 0
+                        || Double.isNaN(fee14) || Double.isInfinite(fee14) || fee14 < 0) {
+                    throw new SystemException("Rental fees must be 0 or more.");
+                }
+                if (fee3 > fee7 || fee7 > fee14) {
+                    throw new SystemException("Rental fees must not decrease: 3 days <= 7 days <= 14 days.");
+                }
+            } else {
+                fee3 = 0.0;
+                fee7 = 0.0;
+                fee14 = 0.0;
+            }
+            if (stock < 0) {
+                throw new SystemException("Stock must be a whole number of 0 or more.");
+            }
+        }
+
+        String status = ("Digital".equals(format) || stock > 0) ? "Available" : "Out of Stock";
+
+        List<String> ids = new ArrayList<>();
+        for (Game g : storage.games) ids.add(g.gameId);
+        String newId = nextId("G", ids);
+
+        Game game = new Game(newId, title, format, price, isRentable, fee3, fee7, fee14, stock, status);
+        storage.games.add(game);
+        storage.saveGames();
+        return game;
+    }
+
+    public void editGame(Game game, String newTitle, double newPrice, boolean newIsRentable,
+                         double newFee3, double newFee7, double newFee14) {
+        validateNoControlChars(newTitle);
+        if (newTitle == null || newTitle.isEmpty() || newTitle.length() > 40) {
+            throw new SystemException("Title must be 1-40 characters.");
+        }
+        if (Double.isNaN(newPrice) || Double.isInfinite(newPrice) || newPrice <= 0) {
+            throw new SystemException("Price must be greater than 0.");
+        }
+
+        if ("Digital".equals(game.format)) {
+            newIsRentable = false;
+            newFee3 = 0.0;
+            newFee7 = 0.0;
+            newFee14 = 0.0;
+        } else {
+            if (newIsRentable) {
+                if (Double.isNaN(newFee3) || Double.isInfinite(newFee3) || newFee3 < 0
+                        || Double.isNaN(newFee7) || Double.isInfinite(newFee7) || newFee7 < 0
+                        || Double.isNaN(newFee14) || Double.isInfinite(newFee14) || newFee14 < 0) {
+                    throw new SystemException("Rental fees must be 0 or more.");
+                }
+                if (newFee3 > newFee7 || newFee7 > newFee14) {
+                    throw new SystemException("Rental fees must not decrease: 3 days <= 7 days <= 14 days.");
+                }
+            } else {
+                newFee3 = 0.0;
+                newFee7 = 0.0;
+                newFee14 = 0.0;
+            }
+        }
+
+        game.title = newTitle;
+        game.price = newPrice;
+        game.isRentable = newIsRentable;
+        game.rentalFee3 = newFee3;
+        game.rentalFee7 = newFee7;
+        game.rentalFee14 = newFee14;
+        storage.saveGames();
+    }
+
+    public void delistGame(Game game) {
+        if ("Delisted".equals(game.status)) {
+            throw new SystemException("Game is already delisted.");
+        }
+        game.status = "Delisted";
+        storage.saveGames();
     }
 }

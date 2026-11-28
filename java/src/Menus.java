@@ -48,6 +48,14 @@ public class Menus {
         }
     }
 
+    private boolean promptYesNo(String label) {
+        while (true) {
+            String ans = prompt(label);
+            if ("y".equalsIgnoreCase(ans)) return true;
+            if ("n".equalsIgnoreCase(ans)) return false;
+        }
+    }
+
     public void printBanner() {
         System.out.println("============================================================");
         System.out.println("\u001B[0;97m \u001B[0;96;46m▒▓▓██\u001B[0;37m  \u001B[0;97m  \u001B[0;96;46m▒▓▓█\u001B[0;37m   \u001B[0;96;46m░▒\u001B[0;97m    \u001B[0;96;46m█\u001B[0;96m█\u001B[0;37m \u001B[0;97m \u001B[0;96;46m▒▓▓██\u001B[0;37m  \u001B[0;96m▄\u001B[0;96;46m▓▓▓▓█\u001B[0;96m▄\u001B[0;37m \u001B[0;97m \u001B[0;96;46m▒\u001B[0;36m▌\u001B[0;97m \u001B[0;96m▐\u001B[0;96;46m█\u001B[0;37m  \u001B[0;97m \u001B[0;96;46m▒▓▓██\u001B[0;37m  \u001B[0;96;46m▒▒\u001B[0;37m      \u001B[0;97m \u001B[0;96;46m▒▓▓██\u001B[0;37m \u001B[0m");
@@ -155,10 +163,228 @@ public class Menus {
             int choice = readMenuChoice(6);
             if (choice == 0) {
                 return;
+            } else if (choice == 1) {
+                manageGames();
             } else {
                 System.out.println("***PLACEHOLDER***");
                 pause();
             }
+        }
+    }
+
+    private void manageGames() {
+        while (true) {
+            printHeading("MANAGE GAMES");
+            System.out.println("1. View all games");
+            System.out.println("2. Add a game");
+            System.out.println("3. Edit a game");
+            System.out.println("4. Delist a game");
+            System.out.println("0. Back");
+            int choice = readMenuChoice(4);
+            if (choice == 0) {
+                return;
+            } else if (choice == 1) {
+                viewAllGames();
+            } else if (choice == 2) {
+                handleAddGame();
+            } else if (choice == 3) {
+                handleEditGame();
+            } else if (choice == 4) {
+                handleDelistGame();
+            }
+        }
+    }
+
+    private void viewAllGames() {
+        List<Game> games = logic.getAllGames();
+        System.out.printf("%-6s%-32s%-10s%-14s%-8s%s%n",
+                "ID", "Title", "Format", "Price", "Stock", "Status");
+        for (Game g : games) {
+            String title = g.title.length() > 32 ? g.title.substring(0, 29) + "..." : g.title;
+            String priceStr = "PHP " + CsvUtil.formatDecimal(g.price);
+            String stockStr = "Digital".equals(g.format) ? "-" : String.valueOf(g.stock);
+            System.out.printf("%-6s%-32s%-10s%-14s%-8s%s%n",
+                    g.gameId, title, g.format, priceStr, stockStr, g.status);
+        }
+        pause();
+    }
+
+    private void handleAddGame() {
+        try {
+            String title = prompt("Title: ");
+            logic.validateNoControlChars(title);
+            if (title.isEmpty() || title.length() > 40) {
+                throw new SystemException("Title must be 1-40 characters.");
+            }
+
+            String rawFormat = prompt("Format (1=Digital, 2=Physical, 3=Board): ");
+            int fmtChoice;
+            try {
+                fmtChoice = Integer.parseInt(rawFormat);
+            } catch (NumberFormatException e) {
+                throw new SystemException("Invalid input. Enter a number.");
+            }
+            if (fmtChoice < 1 || fmtChoice > 3) {
+                throw new SystemException("Invalid choice. Enter a number from 1 to 3.");
+            }
+            String format = switch (fmtChoice) {
+                case 1 -> "Digital";
+                case 2 -> "Physical";
+                default -> "Board";
+            };
+
+            String rawPrice = prompt("Price: ");
+            double price;
+            try {
+                price = Double.parseDouble(rawPrice);
+            } catch (NumberFormatException e) {
+                throw new SystemException("Invalid input. Enter a number.");
+            }
+            if (Double.isNaN(price) || Double.isInfinite(price) || price <= 0) {
+                throw new SystemException("Price must be greater than 0.");
+            }
+
+            boolean isRentable = false;
+            double fee3 = 0.0;
+            double fee7 = 0.0;
+            double fee14 = 0.0;
+            int stock = 0;
+
+            if (!"Digital".equals(format)) {
+                isRentable = promptYesNo("Rentable? (y/n) ");
+                if (isRentable) {
+                    fee3 = readRentalFee("Rental fee for 3 days: ");
+                    fee7 = readRentalFee("Rental fee for 7 days: ");
+                    fee14 = readRentalFee("Rental fee for 14 days: ");
+                    if (fee3 > fee7 || fee7 > fee14) {
+                        throw new SystemException("Rental fees must not decrease: 3 days <= 7 days <= 14 days.");
+                    }
+                }
+                String rawStock = prompt("Starting stock: ");
+                try {
+                    stock = Integer.parseInt(rawStock);
+                } catch (NumberFormatException e) {
+                    throw new SystemException("Stock must be a whole number of 0 or more.");
+                }
+                if (stock < 0) {
+                    throw new SystemException("Stock must be a whole number of 0 or more.");
+                }
+            }
+
+            Game created = logic.addGame(title, format, price, isRentable, fee3, fee7, fee14, stock);
+            System.out.println("Game " + created.gameId + " added.");
+        } catch (SystemException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+
+    private double readRentalFee(String label) {
+        String raw = prompt(label);
+        double fee;
+        try {
+            fee = Double.parseDouble(raw);
+        } catch (NumberFormatException e) {
+            throw new SystemException("Rental fees must be 0 or more.");
+        }
+        if (Double.isNaN(fee) || Double.isInfinite(fee) || fee < 0) {
+            throw new SystemException("Rental fees must be 0 or more.");
+        }
+        return fee;
+    }
+
+    private void handleEditGame() {
+        String id = prompt("Game ID: ");
+        try {
+            Game g = logic.requireGameById(id);
+
+            String rawTitle = prompt("Title [" + g.title + "]: ");
+            String newTitle = rawTitle.isEmpty() ? g.title : rawTitle;
+            logic.validateNoControlChars(newTitle);
+            if (newTitle.length() > 40) {
+                throw new SystemException("Title must be 1-40 characters.");
+            }
+
+            String rawPrice = prompt("Price [" + CsvUtil.formatDecimal(g.price) + "]: ");
+            double newPrice = g.price;
+            if (!rawPrice.isEmpty()) {
+                try {
+                    newPrice = Double.parseDouble(rawPrice);
+                } catch (NumberFormatException e) {
+                    throw new SystemException("Invalid input. Enter a number.");
+                }
+                if (Double.isNaN(newPrice) || Double.isInfinite(newPrice) || newPrice <= 0) {
+                    throw new SystemException("Price must be greater than 0.");
+                }
+            }
+
+            boolean newRentable = false;
+            double newFee3 = 0.0;
+            double newFee7 = 0.0;
+            double newFee14 = 0.0;
+
+            if (!"Digital".equals(g.format)) {
+                String currentRentable = g.isRentable ? "y" : "n";
+                while (true) {
+                    String rawRent = prompt("Rentable? (y/n) [" + currentRentable + "]: ");
+                    if (rawRent.isEmpty()) {
+                        newRentable = g.isRentable;
+                        break;
+                    } else if ("y".equalsIgnoreCase(rawRent)) {
+                        newRentable = true;
+                        break;
+                    } else if ("n".equalsIgnoreCase(rawRent)) {
+                        newRentable = false;
+                        break;
+                    }
+                }
+
+                if (newRentable) {
+                    newFee3 = readOptionalRentalFee("Rental fee for 3 days [" + CsvUtil.formatDecimal(g.rentalFee3) + "]: ", g.rentalFee3);
+                    newFee7 = readOptionalRentalFee("Rental fee for 7 days [" + CsvUtil.formatDecimal(g.rentalFee7) + "]: ", g.rentalFee7);
+                    newFee14 = readOptionalRentalFee("Rental fee for 14 days [" + CsvUtil.formatDecimal(g.rentalFee14) + "]: ", g.rentalFee14);
+                    if (newFee3 > newFee7 || newFee7 > newFee14) {
+                        throw new SystemException("Rental fees must not decrease: 3 days <= 7 days <= 14 days.");
+                    }
+                }
+            }
+
+            logic.editGame(g, newTitle, newPrice, newRentable, newFee3, newFee7, newFee14);
+            System.out.println("Game " + g.gameId + " updated.");
+        } catch (SystemException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+
+    private double readOptionalRentalFee(String label, double currentVal) {
+        String raw = prompt(label);
+        if (raw.isEmpty()) {
+            return currentVal;
+        }
+        double fee;
+        try {
+            fee = Double.parseDouble(raw);
+        } catch (NumberFormatException e) {
+            throw new SystemException("Rental fees must be 0 or more.");
+        }
+        if (Double.isNaN(fee) || Double.isInfinite(fee) || fee < 0) {
+            throw new SystemException("Rental fees must be 0 or more.");
+        }
+        return fee;
+    }
+
+    private void handleDelistGame() {
+        String id = prompt("Game ID: ");
+        try {
+            Game g = logic.requireGameById(id);
+            if ("Delisted".equals(g.status)) {
+                throw new SystemException("Game is already delisted.");
+            }
+            if (promptYesNo("Delist " + g.title + "? (y/n) ")) {
+                logic.delistGame(g);
+                System.out.println("Game " + g.gameId + " delisted.");
+            }
+        } catch (SystemException e) {
+            System.out.println(e.getMessage());
         }
     }
 
