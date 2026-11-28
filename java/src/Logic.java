@@ -784,4 +784,42 @@ public class Logic {
         order.status = getNextOrderStatus(order);
         storage.saveOrders();
     }
+
+    public List<Rental> getUnreturnedRentals() {
+        List<Rental> result = new ArrayList<>();
+        for (Rental r : storage.rentals) {
+            if (r.returnDate == null || r.returnDate.isEmpty()) {
+                result.add(r);
+            }
+        }
+        return result;
+    }
+
+    public Rental requireRentalById(String rentalId) {
+        for (Rental r : storage.rentals) {
+            if (r.rentalId.equalsIgnoreCase(rentalId)) {
+                return r;
+            }
+        }
+        throw new SystemException("Rental not found.");
+    }
+
+    public void markRentalReturned(Rental rental) {
+        if ("Returned".equals(rental.status) || (rental.returnDate != null && !rental.returnDate.isEmpty())) {
+            throw new SystemException("This rental has already been returned.");
+        }
+        rental.returnDate = today();
+        rental.status = "Returned";
+
+        Game g = findGameByIdIncludingDelisted(rental.gameId);
+        if (g != null && !"Digital".equals(g.format)) {
+            g.stock += 1;
+            if ("Out of Stock".equals(g.status)) {
+                g.status = "Available";
+            }
+        }
+
+        storage.saveRentals();
+        storage.saveGames();
+    }
 }

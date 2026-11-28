@@ -169,6 +169,8 @@ public class Menus {
                 handleRestock();
             } else if (choice == 3) {
                 handleUpdateOrderStatus();
+            } else if (choice == 4) {
+                rentalManagement();
             } else {
                 System.out.println("***PLACEHOLDER***");
                 pause();
@@ -448,6 +450,61 @@ public class Menus {
             } catch (SystemException e) {
                 System.out.println(e.getMessage());
             }
+        }
+    }
+
+    private void rentalManagement() {
+        while (true) {
+            printHeading("RENTAL MANAGEMENT");
+            System.out.println("1. View active and overdue rentals");
+            System.out.println("2. Mark a rental as returned");
+            System.out.println("0. Back");
+            int choice = readMenuChoice(2);
+            if (choice == 0) {
+                return;
+            } else if (choice == 1) {
+                viewUnreturnedRentals();
+            } else if (choice == 2) {
+                handleMarkRentalReturned();
+            }
+        }
+    }
+
+    private void viewUnreturnedRentals() {
+        List<Rental> rentals = logic.getUnreturnedRentals();
+        if (rentals.isEmpty()) {
+            System.out.println("No active or overdue rentals.");
+        } else {
+            System.out.printf("%-6s%-14s%-20s%-12s%s%n",
+                    "ID", "Customer", "Game", "Due", "Status");
+            for (Rental r : rentals) {
+                String username = logic.getUsernameById(r.userId);
+                Game g = logic.findGameByIdIncludingDelisted(r.gameId);
+                String title = (g != null) ? g.title : r.gameId;
+                if (title.length() > 19) {
+                    title = title.substring(0, 16) + "...";
+                }
+                String status = logic.getEffectiveRentalStatus(r);
+                System.out.printf("%-6s%-14s%-20s%-12s%s%n",
+                        r.rentalId, username, title, r.dueDate, status);
+            }
+        }
+        pause();
+    }
+
+    private void handleMarkRentalReturned() {
+        String id = prompt("Rental ID: ");
+        try {
+            Rental r = logic.requireRentalById(id);
+            if ("Returned".equals(r.status) || (r.returnDate != null && !r.returnDate.isEmpty())) {
+                throw new SystemException("This rental has already been returned.");
+            }
+            if (promptYesNo("Mark rental " + r.rentalId + " as returned? (y/n) ")) {
+                logic.markRentalReturned(r);
+                System.out.println("Rental " + r.rentalId + " marked as returned.");
+            }
+        } catch (SystemException e) {
+            System.out.println(e.getMessage());
         }
     }
 
