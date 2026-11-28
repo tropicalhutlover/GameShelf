@@ -171,6 +171,8 @@ public class Menus {
                 handleUpdateOrderStatus();
             } else if (choice == 4) {
                 rentalManagement();
+            } else if (choice == 5) {
+                manageCustomers();
             } else {
                 System.out.println("***PLACEHOLDER***");
                 pause();
@@ -502,6 +504,85 @@ public class Menus {
             if (promptYesNo("Mark rental " + r.rentalId + " as returned? (y/n) ")) {
                 logic.markRentalReturned(r);
                 System.out.println("Rental " + r.rentalId + " marked as returned.");
+            }
+        } catch (SystemException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+
+    private void manageCustomers() {
+        while (true) {
+            printHeading("MANAGE CUSTOMERS");
+            System.out.println("1. View customers");
+            System.out.println("2. View a customer's rentals");
+            System.out.println("3. Deactivate a customer");
+            System.out.println("0. Back");
+            int choice = readMenuChoice(3);
+            if (choice == 0) {
+                return;
+            } else if (choice == 1) {
+                viewCustomers();
+            } else if (choice == 2) {
+                handleViewCustomerRentals();
+            } else if (choice == 3) {
+                handleDeactivateCustomer();
+            }
+        }
+    }
+
+    private void viewCustomers() {
+        List<User> customers = logic.getCustomers();
+        System.out.printf("%-6s%-14s%-23s%-14s%s%n",
+                "ID", "Username", "Full name", "Wallet", "Status");
+        for (User u : customers) {
+            String fullName = u.fullName.length() > 22
+                    ? u.fullName.substring(0, 19) + "..."
+                    : u.fullName;
+            String walletStr = "PHP " + CsvUtil.formatDecimal(u.walletBalance);
+            System.out.printf("%-6s%-14s%-23s%-14s%s%n",
+                    u.userId, u.username, fullName, walletStr, u.status);
+        }
+        pause();
+    }
+
+    private void handleViewCustomerRentals() {
+        String id = prompt("Customer ID: ");
+        try {
+            User customer = logic.requireCustomerById(id);
+            List<Rental> rentals = logic.getUserRentals(customer.userId);
+            if (rentals.isEmpty()) {
+                System.out.println("You have no rentals.");
+            } else {
+                System.out.printf("%-6s%-26s%-12s%-12s%-12s%s%n",
+                        "ID", "Game", "Rented", "Due", "Returned", "Status");
+                for (Rental r : rentals) {
+                    Game g = logic.findGameByIdIncludingDelisted(r.gameId);
+                    String title = (g != null) ? g.title : r.gameId;
+                    if (title.length() > 25) {
+                        title = title.substring(0, 22) + "...";
+                    }
+                    String returned = (r.returnDate == null || r.returnDate.isEmpty()) ? "-" : r.returnDate;
+                    String status = logic.getEffectiveRentalStatus(r);
+                    System.out.printf("%-6s%-26s%-12s%-12s%-12s%s%n",
+                            r.rentalId, title, r.startDate, r.dueDate, returned, status);
+                }
+            }
+            pause();
+        } catch (SystemException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+
+    private void handleDeactivateCustomer() {
+        String id = prompt("Customer ID: ");
+        try {
+            User customer = logic.requireCustomerById(id);
+            if ("Deactivated".equals(customer.status)) {
+                throw new SystemException("This account is already deactivated.");
+            }
+            if (promptYesNo("Deactivate " + customer.username + "? (y/n) ")) {
+                logic.deactivateCustomer(customer);
+                System.out.println("Account " + customer.userId + " deactivated.");
             }
         } catch (SystemException e) {
             System.out.println(e.getMessage());

@@ -822,4 +822,31 @@ public class Logic {
         storage.saveRentals();
         storage.saveGames();
     }
+
+    public List<User> getCustomers() {
+        List<User> result = new ArrayList<>();
+        for (User u : storage.users) {
+            if (!"admin".equals(u.role)) {
+                result.add(u);
+            }
+        }
+        return result;
+    }
+
+    public User requireCustomerById(String userId) {
+        for (User u : storage.users) {
+            if (!"admin".equals(u.role) && u.userId.equalsIgnoreCase(userId)) {
+                return u;
+            }
+        }
+        throw new SystemException("Customer not found.");
+    }
+
+    public void deactivateCustomer(User customer) {
+        if ("Deactivated".equals(customer.status)) {
+            throw new SystemException("This account is already deactivated.");
+        }
+        customer.status = "Deactivated";
+        storage.saveUsers();
+    }
 }
