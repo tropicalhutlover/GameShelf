@@ -47,7 +47,6 @@ MSG_BAD_ITEM_NUMBER = "Invalid item number."
 
 MSG_CART_EMPTY = "Your cart is empty."
 MSG_ITEM_REMOVED = "Item removed."
-MSG_ADDRESS_REQUIRED = "A delivery address is required."
 MSG_CHECKOUT_CANCELLED = "Checkout cancelled."
 
 # The spec gives no wording for a yes/no question answered with something else.
@@ -70,6 +69,12 @@ MSG_ALREADY_RETURNED = "This rental has already been returned."
 MSG_CUSTOMER_NOT_FOUND = "Customer not found."
 MSG_ALREADY_DEACTIVATED = "This account is already deactivated."
 MSG_CUSTOMER_NO_RENTALS = "This customer has no rentals."
+
+# ---- Unified-flow messages (not in BEHAVIOR_SPEC.md yet) ----
+# A form field re-asks after a bad value; an empty line cancels the form.
+MSG_CANCEL_HINT = "Press Enter on an empty line to cancel."
+MSG_CANCELLED = "Cancelled."
+MSG_ALL_IN_CART = "All available copies are already in your cart."
 
 MAX_TOP_UP = Decimal("100000.00")
 
@@ -187,8 +192,7 @@ def check_email(email):
 
 
 def check_address(address):
-    if not address:
-        return MSG_ADDRESS_REQUIRED
+    """An empty address never gets here: an empty line cancels the checkout."""
     return None if is_plain_ascii(address) else MSG_INVALID_CHARS
 
 
@@ -249,15 +253,24 @@ def update_email(db, user, email):
 
 
 # ---- Wallet ----
+def check_top_up(amount_text):
+    """The top-up checks on their own, so a form can re-ask. Message or None."""
+    amount = parse_money(amount_text)
+    if amount is None:
+        return MSG_BAD_AMOUNT
+    if amount > MAX_TOP_UP:
+        return MSG_TOP_UP_TOO_BIG
+    return None
+
+
 def top_up(db, user, amount_text):
     """Return (amount, None) on success, or (None, message).
 
     Both tables are saved together, only after every check has passed."""
+    error = check_top_up(amount_text)
+    if error:
+        return None, error
     amount = parse_money(amount_text)
-    if amount is None:
-        return None, MSG_BAD_AMOUNT
-    if amount > MAX_TOP_UP:
-        return None, MSG_TOP_UP_TOO_BIG
     new_balance = user.wallet_balance + amount
     db.transactions.append(Transaction(
         transaction_id=next_id("T", [t.transaction_id for t in db.transactions]),
@@ -362,15 +375,15 @@ def quantity_in_cart(db, user, game):
                if c.user_id == user.user_id and c.game_id == game.game_id)
 
 
+def copies_left(db, user, game):
+    """Copies of a physical or board game not already in this user's cart."""
+    return game.stock - quantity_in_cart(db, user, game)
+
+
 def check_can_add(db, user, game, mode):
-    """Checks that need no typed input, in the order of the spec's table.
-    Return an error message, or None if the user may go on."""
-    if game.format != "Digital" and game.stock == 0:
-        return MSG_OUT_OF_STOCK
-    if game.format == "Digital" and owns_game(db, user, game):
-        return MSG_ALREADY_OWN
-    if game.format == "Digital" and quantity_in_cart(db, user, game) > 0:
-        return MSG_ALREADY_IN_CART
+    """Checks that need no typed input, run before any prompt. Rent-only
+    checks come first, so renting a digital game says why it can't be
+    rented. Return an error message, or None if the user may go on."""
     if mode == "RENT":
         if game.format == "Digital":
             return MSG_DIGITAL_RENT
@@ -378,6 +391,15 @@ def check_can_add(db, user, game, mode):
             return MSG_NOT_RENTABLE
         if has_overdue_rental(db, user):
             return MSG_OVERDUE
+    if game.format != "Digital":
+        if game.stock == 0:
+            return MSG_OUT_OF_STOCK
+        if copies_left(db, user, game) <= 0:
+            return MSG_ALL_IN_CART
+    if game.format == "Digital" and owns_game(db, user, game):
+        return MSG_ALREADY_OWN
+    if game.format == "Digital" and quantity_in_cart(db, user, game) > 0:
+        return MSG_ALREADY_IN_CART
     return None
 
 
@@ -392,11 +414,13 @@ def parse_rental_days(text):
 
 
 def check_quantity(db, user, game, quantity):
-    """Cart stock check: copies already in the cart count toward the stock."""
+    """Cart stock check: copies already in the cart count toward the stock,
+    and the message says how many are still left to add."""
     if game.format == "Digital":
         return None
-    if quantity + quantity_in_cart(db, user, game) > game.stock:
-        return f"Only {game.stock} copies available."
+    left = copies_left(db, user, game)
+    if quantity > left:
+        return f"Only {left} {'copy' if left == 1 else 'copies'} available."
     return None
 
 

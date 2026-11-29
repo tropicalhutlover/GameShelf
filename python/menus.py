@@ -58,8 +58,16 @@ def print_heading(title):
     print("=" * WIDTH)
 
 
-def print_menu(lines):
+def print_title(title):
+    """Every screen with a table, list or menu starts with its title."""
     screen_gap()
+    print(title)
+
+
+def print_menu(lines, title=None):
+    screen_gap()
+    if title:
+        print(title)
     for line in lines:
         print(line)
 
@@ -79,9 +87,9 @@ def read_line(prompt, is_password=False):
 
 
 def ask(prompt, convert, is_password=False):
-    """Read a line and pass it to convert(text), which returns (value, error).
-    Return the value, or None after printing the error. A valid value can be
-    falsy (0 or ""), so callers must test the result with `is None`."""
+    """One try: read a line and pass it to convert(text), which returns
+    (value, error). Return the value, or None after printing the error.
+    Menus use this; form fields use ask_field()."""
     text = read_line(prompt, is_password)
     if text is None:
         return None
@@ -90,6 +98,31 @@ def ask(prompt, convert, is_password=False):
         print(error)
         return None
     return value
+
+
+def form_hint():
+    """Printed once at the start of every form, before its first field."""
+    print(logic.MSG_CANCEL_HINT)
+
+
+def ask_field(prompt, convert, is_password=False,
+              cancel_message=logic.MSG_CANCELLED):
+    """A form field. A bad value prints its message and asks the same field
+    again, so earlier answers are kept. An empty line cancels the form: print
+    cancel_message and return None. A valid value can be falsy (0 or False),
+    so callers must test the result with `is None`."""
+    while True:
+        text = read_line(prompt, is_password)
+        if text is None:  # control characters: the message is printed
+            continue
+        if text == "":
+            if cancel_message:
+                print(cancel_message)
+            return None
+        value, error = convert(text)
+        if not error:
+            return value
+        print(error)
 
 
 def checked(check):
@@ -103,6 +136,23 @@ def parsed(parse, message):
         value = parse(text)
         return value, (message if value is None else None)
     return convert
+
+
+def number_in_range(low, high, message):
+    """convert for ask_field(): a whole number from low to high."""
+    def convert(text):
+        number = logic.parse_whole_number(text)
+        if number is None or not low <= number <= high:
+            return None, message
+        return number, None
+    return convert
+
+
+def yes_no(text):
+    """convert for ask_field(): y or n in either case."""
+    if text.lower() in ("y", "n"):
+        return text.lower() == "y", None
+    return None, logic.MSG_ANSWER_YES_NO
 
 
 # Empty input gets the generic "not a number" message.
@@ -127,16 +177,6 @@ def read_menu_choice(last):
                        f"Invalid choice. Enter a number from 0 to {last}.")
 
 
-def read_yes_no(prompt):
-    """True for y, False for n (either case). Anything else prints a message
-    and gives None. Use this where guessing 'no' would change data."""
-    def convert(text):
-        if text.lower() in ("y", "n"):
-            return text.lower() == "y", None
-        return None, logic.MSG_ANSWER_YES_NO
-    return ask(prompt, convert)
-
-
 # ---- Start menu: login and register ----
 def login_screen(db):
     username = read_line("Username: ")
@@ -154,18 +194,20 @@ def login_screen(db):
 
 
 def register_screen(db):
-    """Ask for each field and stop at the first bad one."""
-    username = ask("Username: ", checked(lambda t: logic.check_username(db, t)))
+    """Each field is asked again until it is valid; an empty line cancels."""
+    form_hint()
+    username = ask_field("Username: ",
+                         checked(lambda t: logic.check_username(db, t)))
     if username is None:
         return
-    password = ask("Password: ", checked(logic.check_password),
-                   is_password=True)
+    password = ask_field("Password: ", checked(logic.check_password),
+                         is_password=True)
     if password is None:
         return
-    full_name = ask("Full name: ", checked(logic.check_full_name))
+    full_name = ask_field("Full name: ", checked(logic.check_full_name))
     if full_name is None:
         return
-    email = ask("Email: ", checked(logic.check_email))
+    email = ask_field("Email: ", checked(logic.check_email))
     if email is None:
         return
     _, error = logic.register(db, username, password, full_name, email)
@@ -175,8 +217,7 @@ def register_screen(db):
 # ---- Customer screens ----
 def profile_screen(db, user):
     while True:
-        screen_gap()
-        print("MY PROFILE")
+        print_title("MY PROFILE")
         print(f"Username : {user.username}")
         print(f"Full name: {user.full_name}")
         print(f"Email    : {user.email}")
@@ -188,10 +229,12 @@ def profile_screen(db, user):
         if choice == 0:
             return
         if choice == 1:
-            value = read_line("Full name: ")
+            form_hint()
+            value = ask_field("Full name: ", checked(logic.check_full_name))
             update = logic.update_full_name
         elif choice == 2:
-            value = read_line("Email: ")
+            form_hint()
+            value = ask_field("Email: ", checked(logic.check_email))
             update = logic.update_email
         else:
             continue
@@ -203,7 +246,7 @@ def profile_screen(db, user):
 
 def history_screen(db, user):
     mine = logic.transactions_for(db, user)
-    screen_gap()
+    print_title("TRANSACTION HISTORY")
     if not mine:
         print("No transactions yet.")
     else:
@@ -217,8 +260,7 @@ def history_screen(db, user):
 
 def wallet_screen(db, user):
     while True:
-        screen_gap()
-        print("MY WALLET")
+        print_title("MY WALLET")
         print(f"Balance: {logic.format_money(user.wallet_balance)}")
         print()
         print("1. Add funds")
@@ -228,7 +270,8 @@ def wallet_screen(db, user):
         if choice == 0:
             return
         if choice == 1:
-            text = read_line("Amount to add: ")
+            form_hint()
+            text = ask_field("Amount to add: ", checked(logic.check_top_up))
             if text is None:
                 continue
             amount, error = logic.top_up(db, user, text)
@@ -243,11 +286,10 @@ def wallet_screen(db, user):
 
 def library_screen(db, user):
     library = logic.library_for(db, user)
-    screen_gap()
+    print_title("MY LIBRARY")
     if not library:
         print(logic.MSG_NO_LIBRARY)
     else:
-        print("MY LIBRARY")
         print(f"{'ID':<6}{'Title':<32}Purchased")
         for game, bought_on in library:
             print(f"{col(game.game_id, 6)}{col(game.title, 32)}"
@@ -270,36 +312,43 @@ def print_rentals_table(db, rentals):
 
 def rentals_screen(db, user):
     rentals = logic.rentals_for(db, user)
-    screen_gap()
+    print_title("MY RENTALS")
     if not rentals:
         print(logic.MSG_NO_RENTALS)
     else:
-        print("MY RENTALS")
         print_rentals_table(db, rentals)
     pause()
 
 
 def order_detail_screen(db, order):
-    screen_gap()
-    print(f"ORDER {order.order_id}")
-    print(f"{'#':<3}{'Game':<27}{'Type':<14}{'Qty':<5}Amount")
-    for n, item in enumerate(logic.items_for_order(db, order), start=1):
-        print(f"{n:<3}{col(logic.game_title(db, item.game_id), 27)}"
-              f"{col(logic.item_type(item), 14)}{item.quantity:<5}"
+    """The order's own facts first, then one row per item."""
+    print_title(f"ORDER {order.order_id}")
+    print(f"Date   : {order.order_date.isoformat()}")
+    print(f"Method : {order.delivery_method}")
+    if order.delivery_method == "Delivery":
+        print(f"Address: {order.delivery_address}")
+    print(f"Status : {order.status}")
+    print()
+    print(f"{'Game':<32}{'Mode':<8}{'Days':<6}{'Qty':<5}Line total")
+    for item in logic.items_for_order(db, order):
+        mode = "Buy" if item.mode == "BUY" else "Rent"
+        days = "-" if item.mode == "BUY" else str(item.rental_days)
+        print(f"{col(logic.game_title(db, item.game_id), 32)}{col(mode, 8)}"
+              f"{col(days, 6)}{col(item.quantity, 5)}"
               f"{logic.format_money(item.line_total)}")
+    print(f"Total  : {logic.format_money(order.total)}")
     pause()
 
 
 def order_history_screen(db, user):
     orders = logic.orders_for(db, user)
     if not orders:
-        screen_gap()
+        print_title("ORDER HISTORY")
         print(logic.MSG_NO_ORDERS)
         pause()
         return
     while True:
-        screen_gap()
-        print("ORDER HISTORY")
+        print_title("ORDER HISTORY")
         print(f"{'ID':<6}{'Date':<12}{'Method':<11}{'Total':<14}Status")
         for o in orders:
             print(f"{col(o.order_id, 6)}{col(o.order_date.isoformat(), 12)}"
@@ -318,29 +367,33 @@ def order_history_screen(db, user):
             order_detail_screen(db, order)
 
 
-def collect_cart_request(db, user, game, mode):
-    """Run the Buy/Rent checks and prompts. Return (quantity, days), or None
-    after printing the reason it was rejected."""
+def collect_cart_request(db, user, game, mode, hint=True):
+    """Run the Buy/Rent checks, then the prompts. Return (quantity, days), or
+    None after printing why (a failed check, or the user cancelled). Pass
+    hint=False when the form's hint was already printed."""
     error = logic.check_can_add(db, user, game, mode)
     if error:
         print(error)
         return None
-    quantity = 1  # digital games always use 1 and skip the prompt
-    if game.format != "Digital":
-        quantity = ask("Quantity: ",
-                       parsed(logic.parse_quantity, logic.MSG_BAD_QUANTITY))
+    asks_quantity = game.format != "Digital"  # digital games always use 1
+    if hint and (asks_quantity or mode == "RENT"):
+        form_hint()
+    quantity = 1
+    if asks_quantity:
+        def convert_quantity(text):
+            number = logic.parse_quantity(text)
+            if number is None:
+                return None, logic.MSG_BAD_QUANTITY
+            return number, logic.check_quantity(db, user, game, number)
+        quantity = ask_field("Quantity: ", convert_quantity)
         if quantity is None:
             return None
     days = 0
     if mode == "RENT":
-        days = ask("Rental period (3, 7, or 14 days): ",
-                   parsed(logic.parse_rental_days, logic.MSG_BAD_PERIOD))
+        days = ask_field("Rental period (3, 7, or 14 days): ",
+                         parsed(logic.parse_rental_days, logic.MSG_BAD_PERIOD))
         if days is None:
             return None
-    error = logic.check_quantity(db, user, game, quantity)
-    if error:
-        print(error)
-        return None
     return quantity, days
 
 
@@ -362,6 +415,8 @@ def print_game_details(game):
 
 
 def game_details_screen(db, user, game):
+    """A successful Buy, Rent or Add to wishlist goes back to the game list;
+    a rejected one stays here so the user can pick something else."""
     while True:
         screen_gap()
         print_game_details(game)
@@ -380,15 +435,20 @@ def game_details_screen(db, user, game):
                 quantity, days = request
                 logic.add_to_cart(db, user, game, mode, days, quantity)
                 print(logic.MSG_ADDED_TO_CART)
+                return
         elif choice == 3:
             error = logic.add_to_wishlist(db, user, game)
-            print(error if error else logic.MSG_WISHLIST_ADDED)
+            if error:
+                print(error)
+            else:
+                print(logic.MSG_WISHLIST_ADDED)
+                return
 
 
 def browse_screen(db, user):
     games = logic.visible_games(db)
     while True:
-        screen_gap()
+        print_title("BROWSE GAMES")
         print(f"{'ID':<6}{'Title':<32}{'Format':<10}{'Price':<14}Status")
         for g in games:
             print(f"{col(g.game_id, 6)}{col(g.title, 32)}{col(g.format, 10)}"
@@ -406,20 +466,21 @@ def browse_screen(db, user):
 
 
 def read_item_number(count, prompt):
-    """Return a 0-based list index, or None after printing an error."""
-    number = read_number(prompt, 1, count, logic.MSG_BAD_ITEM_NUMBER)
+    """Return a 0-based list index, or None if the user cancelled."""
+    form_hint()
+    number = ask_field(prompt,
+                       number_in_range(1, count, logic.MSG_BAD_ITEM_NUMBER))
     return None if number is None else number - 1
 
 
 def wishlist_screen(db, user):
     while True:
         items = logic.wishlist_for(db, user)
-        screen_gap()
+        print_title("MY WISHLIST")
         if not items:
             print(logic.MSG_WISHLIST_EMPTY)
             pause()
             return
-        print("MY WISHLIST")
         print(f"{'#':<3}{'Game':<27}{'Format':<10}Price")
         for n, (_, game) in enumerate(items, start=1):
             print(f"{n:<3}{col(game.title, 27)}{col(game.format, 10)}"
@@ -441,16 +502,17 @@ def wishlist_screen(db, user):
                                      "Item number to move to cart: ")
             if index is not None:
                 game = items[index][1]
-                request = collect_cart_request(db, user, game, "BUY")
+                request = collect_cart_request(db, user, game, "BUY",
+                                               hint=False)
                 if request is not None:
                     logic.move_to_cart(db, user, game, request[0])
                     print(logic.MSG_MOVED_TO_CART)
 
 
-# Yes/no questions: only "y" or "Y" says yes. Anything else counts as no.
 def ask_yes_no(prompt):
-    text = read_line(prompt)
-    return text is not None and text.lower() == "y"
+    """A confirmation. y says yes; n or an empty line says no (the caller
+    prints its own message). Anything else asks again, like a form field."""
+    return ask_field(prompt, yes_no, cancel_message=None) is True
 
 
 def checkout_flow(db, user, lines):
@@ -459,19 +521,24 @@ def checkout_flow(db, user, lines):
     method = None
     address = "N/A"
     if logic.needs_delivery(lines):
-        screen_gap()
-        print("Delivery method:")
-        print("1. Pick-up")
-        print("2. Delivery")
-        choice = read_menu_choice(2)
-        if choice is None:
-            return False
-        if choice == 0:  # 0 always means Cancel
+        while True:
+            screen_gap()
+            print("Delivery method:")
+            print("1. Pick-up")
+            print("2. Delivery")
+            print("0. Cancel")
+            choice = read_menu_choice(2)
+            if choice is not None:  # a bad choice shows the menu again
+                break
+        if choice == 0:
             print(logic.MSG_CHECKOUT_CANCELLED)
             return False
         method = "Pick-up" if choice == 1 else "Delivery"
         if method == "Delivery":
-            address = ask("Delivery address: ", checked(logic.check_address))
+            form_hint()
+            address = ask_field("Delivery address: ",
+                                checked(logic.check_address),
+                                cancel_message=logic.MSG_CHECKOUT_CANCELLED)
             if address is None:
                 return False
     total = logic.cart_total(lines)
@@ -494,11 +561,11 @@ def checkout_flow(db, user, lines):
 def cart_screen(db, user):
     while True:
         lines = logic.cart_lines(db, user)
-        screen_gap()
+        print_title("MY CART")
         if not lines:
             print(logic.MSG_CART_EMPTY)
+            pause()
             return
-        print("MY CART")
         print(f"{'#':<3}{'Game':<27}{'Type':<14}{'Qty':<5}Amount")
         for n, (item, game) in enumerate(lines, start=1):
             print(f"{n:<3}{col(game.title, 27)}"
@@ -526,27 +593,28 @@ def cart_screen(db, user):
 
 # ---- Admin screens ----
 def read_fees():
-    """Ask for the three rental fees. Return (fee_3, fee_7, fee_14), or None
-    after printing why."""
-    fees = []
-    for days in (3, 7, 14):
-        fee = ask(f"Rental fee for {days} days: ",
-                  parsed(logic.parse_fee, logic.MSG_BAD_FEES))
-        if fee is None:
-            return None
-        fees.append(fee)
-    error = logic.check_fee_order(*fees)
-    if error:
+    """Ask for the three rental fees. A bad fee is asked again; fees out of
+    order ask all three again. Return (fee_3, fee_7, fee_14), or None if the
+    user cancelled."""
+    while True:
+        fees = []
+        for days in (3, 7, 14):
+            fee = ask_field(f"Rental fee for {days} days: ",
+                            parsed(logic.parse_fee, logic.MSG_BAD_FEES))
+            if fee is None:
+                return None
+            fees.append(fee)
+        error = logic.check_fee_order(*fees)
+        if not error:
+            return tuple(fees)
         print(error)
-        return None
-    return tuple(fees)
 
 
 def read_rental_setting():
     """Ask whether the game is rentable and, if so, for its three fees.
     Return (True, fees), (True, None) for 'not rentable', or (False, None)
-    after a rejected answer."""
-    rentable = read_yes_no("Rentable? (y/n) ")
+    if the user cancelled."""
+    rentable = ask_field("Rentable? (y/n) ", yes_no)
     if rentable is None:
         return False, None
     if not rentable:
@@ -556,7 +624,7 @@ def read_rental_setting():
 
 
 def view_all_games_screen(db):
-    screen_gap()
+    print_title("ALL GAMES")
     print(f"{'ID':<6}{'Title':<32}{'Format':<10}{'Price':<14}"
           f"{'Status':<14}Stock")
     for g in db.games:
@@ -568,16 +636,18 @@ def view_all_games_screen(db):
 
 
 def add_game_screen(db):
-    """Ask for each value and stop at the first bad one."""
-    title = ask("Title: ", checked(logic.check_title))
+    """Each value is asked again until it is valid; an empty line cancels."""
+    form_hint()
+    title = ask_field("Title: ", checked(logic.check_title))
     if title is None:
         return
-    choice = read_number("Format (1=Digital, 2=Physical, 3=Board): ", 1, 3,
-                         "Invalid choice. Enter a number from 1 to 3.")
+    choice = ask_field("Format (1=Digital, 2=Physical, 3=Board): ",
+                       number_in_range(
+                           1, 3, "Invalid choice. Enter a number from 1 to 3."))
     if choice is None:
         return
     game_format = ("Digital", "Physical", "Board")[choice - 1]
-    price = ask("Price: ", parsed(logic.parse_money, logic.MSG_BAD_PRICE))
+    price = ask_field("Price: ", parsed(logic.parse_money, logic.MSG_BAD_PRICE))
     if price is None:
         return
 
@@ -587,8 +657,8 @@ def add_game_screen(db):
         ok, rental_fees = read_rental_setting()
         if not ok:
             return
-        stock = ask("Starting stock: ",
-                    parsed(logic.parse_stock, logic.MSG_BAD_STOCK))
+        stock = ask_field("Starting stock: ",
+                          parsed(logic.parse_stock, logic.MSG_BAD_STOCK))
         if stock is None:
             return
 
@@ -626,13 +696,15 @@ def edit_game_screen(db):
         if choice == 0:
             return
         if choice == 1:
-            text = read_line("Title: ")
+            form_hint()
+            text = ask_field("Title: ", checked(logic.check_title))
             if text is None:
                 continue
             error = logic.edit_title(db, game, text)
         elif choice == 2:
-            price = ask("Price: ",
-                        parsed(logic.parse_money, logic.MSG_BAD_PRICE))
+            form_hint()
+            price = ask_field("Price: ",
+                              parsed(logic.parse_money, logic.MSG_BAD_PRICE))
             if price is None:
                 continue
             logic.edit_price(db, game, price)
@@ -640,6 +712,7 @@ def edit_game_screen(db):
         elif choice == 3:
             error = logic.check_can_edit_rentable(game)
             if not error:
+                form_hint()
                 ok, rental_fees = read_rental_setting()
                 if not ok:
                     continue
@@ -647,6 +720,7 @@ def edit_game_screen(db):
         elif choice == 4:
             error = logic.check_can_edit_fees(game)
             if not error:
+                form_hint()
                 rental_fees = read_fees()
                 if rental_fees is None:
                     continue
@@ -670,7 +744,7 @@ def delist_game_screen(db):
 def manage_games_menu(db):
     while True:
         print_menu(["1. View all games", "2. Add a game", "3. Edit a game",
-                    "4. Delist a game", "0. Back"])
+                    "4. Delist a game", "0. Back"], title="MANAGE GAMES")
         choice = read_menu_choice(4)
         if choice == 0:
             return
@@ -692,8 +766,9 @@ def restock_screen(db):
     if error:
         print(error)
         return
-    copies = ask("Copies to add: ",
-                 parsed(logic.parse_copies, logic.MSG_BAD_COPIES))
+    form_hint()
+    copies = ask_field("Copies to add: ",
+                       parsed(logic.parse_copies, logic.MSG_BAD_COPIES))
     if copies is None:
         return
     logic.restock(db, game, copies)
@@ -703,7 +778,7 @@ def restock_screen(db):
 def update_order_status_screen(db):
     while True:
         orders = logic.pending_orders(db)
-        screen_gap()
+        print_title("UPDATE ORDER STATUS")
         if not orders:
             print(logic.MSG_NO_ORDERS_TO_UPDATE)
             pause()
@@ -729,7 +804,7 @@ def update_order_status_screen(db):
 
 def view_open_rentals_screen(db):
     rentals = logic.open_rentals(db)
-    screen_gap()
+    print_title("ACTIVE AND OVERDUE RENTALS")
     if not rentals:
         print(logic.MSG_NO_OPEN_RENTALS)
     else:
@@ -763,7 +838,8 @@ def mark_returned_screen(db):
 def rental_management_menu(db):
     while True:
         print_menu(["1. View active and overdue rentals",
-                    "2. Mark a rental as returned", "0. Back"])
+                    "2. Mark a rental as returned", "0. Back"],
+                   title="RENTAL MANAGEMENT")
         choice = read_menu_choice(2)
         if choice == 0:
             return
@@ -785,7 +861,7 @@ def read_customer(db):
 
 
 def view_customers_screen(db):
-    screen_gap()
+    print_title("CUSTOMERS")
     print(f"{'ID':<6}{'Username':<14}{'Full name':<23}{'Wallet':<14}Status")
     for u in logic.customers(db):
         print(f"{col(u.user_id, 6)}{col(u.username, 14)}"
@@ -799,7 +875,7 @@ def customer_rentals_screen(db):
     if customer is None:
         return
     rentals = logic.rentals_for(db, customer)
-    screen_gap()
+    print_title("CUSTOMER RENTALS")
     if not rentals:
         print(logic.MSG_CUSTOMER_NO_RENTALS)
     else:
@@ -822,7 +898,8 @@ def deactivate_customer_screen(db):
 def manage_customers_menu(db):
     while True:
         print_menu(["1. View customers", "2. View a customer's rentals",
-                    "3. Deactivate a customer", "0. Back"])
+                    "3. Deactivate a customer", "0. Back"],
+                   title="MANAGE CUSTOMERS")
         choice = read_menu_choice(3)
         if choice == 0:
             return
@@ -836,8 +913,7 @@ def manage_customers_menu(db):
 
 def summary_screen(db):
     s = logic.summary(db)
-    screen_gap()
-    print("SALES AND RENTAL SUMMARY")
+    print_title("SALES AND RENTAL SUMMARY")
     print(f"{'Orders placed':<23}: {s['orders']}")
     print(f"{'Sales (purchases)':<23}: {logic.format_money(s['sales'])}")
     print(f"{'Rental income':<23}: {logic.format_money(s['rental_income'])}")
