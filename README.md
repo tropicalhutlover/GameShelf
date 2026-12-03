@@ -1,4 +1,4 @@
-# GameShelf (working title)
+# GameShelf
 
 A console-based ordering system for digital games, physical games, and tabletop/board games. Customers can browse, buy, or rent games, top up a digital wallet, and keep a wishlist. Admins manage inventory, order statuses, rentals, and sales summaries. Data is saved in CSV files so it persists between runs.
 
