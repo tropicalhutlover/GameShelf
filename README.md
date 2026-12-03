@@ -7,7 +7,7 @@ The same program is implemented in three languages: **Python**, **Java**, and **
 ## Project Structure
 
 ```
-ProgLang/
+GameShelf/
 ├── README.md
 ├── WORKFLOW.md
 ├── .gitignore
