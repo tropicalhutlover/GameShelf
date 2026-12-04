@@ -413,7 +413,6 @@ public class Logic {
         storage.saveWishlist();
     }
 
-
     public boolean cartHasPhysicalOrBoard(String userId) {
         for (CartItem item : getUserCart(userId)) {
             Game g = findGameByIdIncludingDelisted(item.gameId);
@@ -603,5 +602,306 @@ public class Logic {
             ));
         }
         return balance;
+    }
+
+    public List<Game> getAllGames() {
+        return new ArrayList<>(storage.games);
+    }
+
+    public Game requireGameById(String gameId) {
+        Game g = findGameByIdIncludingDelisted(gameId);
+        if (g == null) {
+            throw new SystemException("Game not found.");
+        }
+        return g;
+    }
+
+    public Game addGame(String title, String format, double price, boolean isRentable,
+                        double fee3, double fee7, double fee14, int stock) {
+        validateNoControlChars(title);
+        if (title == null || title.isEmpty() || title.length() > 40) {
+            throw new SystemException("Title must be 1-40 characters.");
+        }
+        if (!"Digital".equals(format) && !"Physical".equals(format) && !"Board".equals(format)) {
+            throw new SystemException("Invalid format.");
+        }
+        if (Double.isNaN(price) || Double.isInfinite(price) || price <= 0) {
+            throw new SystemException("Price must be greater than 0.");
+        }
+
+        if ("Digital".equals(format)) {
+            isRentable = false;
+            fee3 = 0.0;
+            fee7 = 0.0;
+            fee14 = 0.0;
+            stock = 0;
+        } else {
+            if (isRentable) {
+                if (Double.isNaN(fee3) || Double.isInfinite(fee3) || fee3 < 0
+                        || Double.isNaN(fee7) || Double.isInfinite(fee7) || fee7 < 0
+                        || Double.isNaN(fee14) || Double.isInfinite(fee14) || fee14 < 0) {
+                    throw new SystemException("Rental fees must be 0 or more.");
+                }
+                if (fee3 > fee7 || fee7 > fee14) {
+                    throw new SystemException("Rental fees must not decrease: 3 days <= 7 days <= 14 days.");
+                }
+            } else {
+                fee3 = 0.0;
+                fee7 = 0.0;
+                fee14 = 0.0;
+            }
+            if (stock < 0) {
+                throw new SystemException("Stock must be a whole number of 0 or more.");
+            }
+        }
+
+        String status = ("Digital".equals(format) || stock > 0) ? "Available" : "Out of Stock";
+
+        List<String> ids = new ArrayList<>();
+        for (Game g : storage.games) ids.add(g.gameId);
+        String newId = nextId("G", ids);
+
+        Game game = new Game(newId, title, format, price, isRentable, fee3, fee7, fee14, stock, status);
+        storage.games.add(game);
+        storage.saveGames();
+        return game;
+    }
+
+    public void editGame(Game game, String newTitle, double newPrice, boolean newIsRentable,
+                         double newFee3, double newFee7, double newFee14) {
+        validateNoControlChars(newTitle);
+        if (newTitle == null || newTitle.isEmpty() || newTitle.length() > 40) {
+            throw new SystemException("Title must be 1-40 characters.");
+        }
+        if (Double.isNaN(newPrice) || Double.isInfinite(newPrice) || newPrice <= 0) {
+            throw new SystemException("Price must be greater than 0.");
+        }
+
+        if ("Digital".equals(game.format)) {
+            newIsRentable = false;
+            newFee3 = 0.0;
+            newFee7 = 0.0;
+            newFee14 = 0.0;
+        } else {
+            if (newIsRentable) {
+                if (Double.isNaN(newFee3) || Double.isInfinite(newFee3) || newFee3 < 0
+                        || Double.isNaN(newFee7) || Double.isInfinite(newFee7) || newFee7 < 0
+                        || Double.isNaN(newFee14) || Double.isInfinite(newFee14) || newFee14 < 0) {
+                    throw new SystemException("Rental fees must be 0 or more.");
+                }
+                if (newFee3 > newFee7 || newFee7 > newFee14) {
+                    throw new SystemException("Rental fees must not decrease: 3 days <= 7 days <= 14 days.");
+                }
+            } else {
+                newFee3 = 0.0;
+                newFee7 = 0.0;
+                newFee14 = 0.0;
+            }
+        }
+
+        game.title = newTitle;
+        game.price = newPrice;
+        game.isRentable = newIsRentable;
+        game.rentalFee3 = newFee3;
+        game.rentalFee7 = newFee7;
+        game.rentalFee14 = newFee14;
+        storage.saveGames();
+    }
+
+    public void delistGame(Game game) {
+        if ("Delisted".equals(game.status)) {
+            throw new SystemException("Game is already delisted.");
+        }
+        game.status = "Delisted";
+        storage.saveGames();
+    }
+
+    public void restockGame(Game game, int copies) {
+        if ("Digital".equals(game.format)) {
+            throw new SystemException("Digital games do not use stock.");
+        }
+        if ("Delisted".equals(game.status)) {
+            throw new SystemException("Delisted games cannot be restocked.");
+        }
+        if (copies < 1) {
+            throw new SystemException("Copies must be a whole number of 1 or more.");
+        }
+        game.stock += copies;
+        if ("Out of Stock".equals(game.status)) {
+            game.status = "Available";
+        }
+        storage.saveGames();
+    }
+
+
+    public List<Order> getPendingOrders() {
+        List<Order> result = new ArrayList<>();
+        for (Order o : storage.orders) {
+            if (!"Completed".equals(o.status)) {
+                result.add(o);
+            }
+        }
+        return result;
+    }
+
+    public String getUsernameById(String userId) {
+        for (User u : storage.users) {
+            if (u.userId.equals(userId)) {
+                return u.username;
+            }
+        }
+        return userId;
+    }
+
+    public Order requirePendingOrder(String orderId) {
+        for (Order o : storage.orders) {
+            if (o.orderId.equalsIgnoreCase(orderId) && !"Completed".equals(o.status)) {
+                return o;
+            }
+        }
+        throw new SystemException("Order not found or already completed.");
+    }
+
+    public String getNextOrderStatus(Order order) {
+        if ("Completed".equals(order.status)) {
+            throw new SystemException("Order not found or already completed.");
+        }
+        if ("Processing".equals(order.status)) {
+            if ("Pick-up".equals(order.deliveryMethod)) {
+                return "Ready for Pick-up";
+            } else if ("Delivery".equals(order.deliveryMethod)) {
+                return "Out for Delivery";
+            }
+            return "Completed";
+        }
+        if ("Ready for Pick-up".equals(order.status) || "Out for Delivery".equals(order.status)) {
+            return "Completed";
+        }
+        throw new SystemException("Order not found or already completed.");
+    }
+
+    public void advanceOrderStatus(Order order) {
+        order.status = getNextOrderStatus(order);
+        storage.saveOrders();
+    }
+
+    public List<Rental> getUnreturnedRentals() {
+        List<Rental> result = new ArrayList<>();
+        for (Rental r : storage.rentals) {
+            if (r.returnDate == null || r.returnDate.isEmpty()) {
+                result.add(r);
+            }
+        }
+        return result;
+    }
+
+    public Rental requireRentalById(String rentalId) {
+        for (Rental r : storage.rentals) {
+            if (r.rentalId.equalsIgnoreCase(rentalId)) {
+                return r;
+            }
+        }
+        throw new SystemException("Rental not found.");
+    }
+
+    public void markRentalReturned(Rental rental) {
+        if ("Returned".equals(rental.status) || (rental.returnDate != null && !rental.returnDate.isEmpty())) {
+            throw new SystemException("This rental has already been returned.");
+        }
+        rental.returnDate = today();
+        rental.status = "Returned";
+
+        Game g = findGameByIdIncludingDelisted(rental.gameId);
+        if (g != null && !"Digital".equals(g.format)) {
+            g.stock += 1;
+            if ("Out of Stock".equals(g.status)) {
+                g.status = "Available";
+            }
+        }
+
+        storage.saveRentals();
+        storage.saveGames();
+    }
+
+    public List<User> getCustomers() {
+        List<User> result = new ArrayList<>();
+        for (User u : storage.users) {
+            if (!"admin".equals(u.role)) {
+                result.add(u);
+            }
+        }
+        return result;
+    }
+
+    public User requireCustomerById(String userId) {
+        for (User u : storage.users) {
+            if (!"admin".equals(u.role) && u.userId.equalsIgnoreCase(userId)) {
+                return u;
+            }
+        }
+        throw new SystemException("Customer not found.");
+    }
+
+    public void deactivateCustomer(User customer) {
+        if ("Deactivated".equals(customer.status)) {
+            throw new SystemException("This account is already deactivated.");
+        }
+        customer.status = "Deactivated";
+        storage.saveUsers();
+    }
+
+    public static class SalesRentalSummary {
+        public final int ordersPlaced;
+        public final double salesTotal;
+        public final double rentalIncome;
+        public final double totalIncome;
+        public final int activeRentals;
+        public final int overdueRentals;
+        public final int returnedRentals;
+
+        public SalesRentalSummary(int ordersPlaced, double salesTotal, double rentalIncome,
+                                  double totalIncome, int activeRentals, int overdueRentals,
+                                  int returnedRentals) {
+            this.ordersPlaced = ordersPlaced;
+            this.salesTotal = salesTotal;
+            this.rentalIncome = rentalIncome;
+            this.totalIncome = totalIncome;
+            this.activeRentals = activeRentals;
+            this.overdueRentals = overdueRentals;
+            this.returnedRentals = returnedRentals;
+        }
+    }
+
+    public SalesRentalSummary getSalesAndRentalSummary() {
+        int ordersPlaced = storage.orders.size();
+
+        double salesTotal = 0.0;
+        double rentalIncome = 0.0;
+        for (OrderItem item : storage.orderItems) {
+            if ("BUY".equals(item.mode)) {
+                salesTotal += item.lineTotal;
+            } else if ("RENT".equals(item.mode)) {
+                rentalIncome += item.lineTotal;
+            }
+        }
+        double totalIncome = salesTotal + rentalIncome;
+
+        int activeRentals = 0;
+        int overdueRentals = 0;
+        int returnedRentals = 0;
+        for (Rental r : storage.rentals) {
+            if ("Returned".equals(r.status) || (r.returnDate != null && !r.returnDate.isEmpty())) {
+                returnedRentals++;
+            } else if ("Overdue".equals(getEffectiveRentalStatus(r))) {
+                overdueRentals++;
+            } else {
+                activeRentals++;
+            }
+        }
+
+        return new SalesRentalSummary(
+                ordersPlaced, salesTotal, rentalIncome, totalIncome,
+                activeRentals, overdueRentals, returnedRentals
+        );
     }
 }
